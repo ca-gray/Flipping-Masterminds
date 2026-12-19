@@ -18,16 +18,7 @@ import java.util.concurrent.TimeUnit;
 class GEDataSender
 {
 	static final String API_BASE_URL = "https://api.flippingmasterminds.net";
-	static final String PLUGIN_VERSION = "1.1";
-
-	enum Status
-	{
-		IDLE,
-		ACTIVE,
-		TOKEN_REJECTED,
-		BACKING_OFF,
-		RATE_LIMITED
-	}
+	static final String PLUGIN_VERSION = "3.2";
 
 	private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
 
@@ -40,10 +31,12 @@ class GEDataSender
 	private final ScheduledExecutorService scheduler;
 	private final String geEndpointUrl;
 
-	private volatile Status status = Status.IDLE;
 	private String pendingPayload;
+	private String pendingKey;
 	private String pendingToken;
-	private String lastDeliveredPayload;
+	/** Dedupe key of the last snapshot the server accepted, and the token it went with. */
+	private String lastDeliveredKey;
+	private String lastDeliveredToken;
 	private boolean inFlight;
 	private long nextSendTimeMs;
 	private long currentBackoffMs;
@@ -68,6 +61,20 @@ class GEDataSender
 
 	void submit(String jsonPayload, String token)
 	{
+		submit(jsonPayload, jsonPayload, token);
+	}
+
+	/**
+	 * @param dedupeKey identifies the snapshot's content; a snapshot whose key matches the
+	 *                  last delivered one is skipped even if the payload text differs
+	 */
+	void submit(String jsonPayload, String dedupeKey, String token)
+	{
+		// No token, nothing is sent
+		if (token == null || token.isEmpty())
+		{
+			return;
+		}
 		try
 		{
 			scheduler.execute(() ->
@@ -77,6 +84,7 @@ class GEDataSender
 					return;
 				}
 				pendingPayload = jsonPayload;
+				pendingKey = dedupeKey;
 				pendingToken = token;
 				scheduleFlush(0);
 			});
@@ -86,17 +94,38 @@ class GEDataSender
 		}
 	}
 
-	void onTokenChanged(String newToken)
+	void onTokenChanged(String token)
 	{
+		String newToken = token == null ? "" : token;
 		try
 		{
 			scheduler.execute(() ->
 			{
+				// A snapshot waiting for the old token is never sent with another one
+				if (pendingPayload != null && !newToken.equals(pendingToken))
+				{
+					pendingPayload = null;
+				}
+				// A new token hasn't had any snapshot yet, so the next one is sent even if unchanged
+				if (!newToken.equals(lastDeliveredToken))
+				{
+					lastDeliveredKey = null;
+					lastDeliveredToken = null;
+				}
+				if (newToken.isEmpty())
+				{
+					// Token cleared: stop any retry or delayed send
+					if (scheduledFlush != null)
+					{
+						scheduledFlush.cancel(false);
+					}
+					scheduledFlush = null;
+					currentBackoffMs = 0;
+				}
 				if (rejectedToken != null && !rejectedToken.equals(newToken))
 				{
 					rejectedToken = null;
 					currentBackoffMs = 0;
-					status = pendingPayload != null ? Status.ACTIVE : Status.IDLE;
 					scheduleFlush(0);
 				}
 			});
@@ -108,12 +137,21 @@ class GEDataSender
 
 	void shutdown()
 	{
-		if (scheduledFlush != null)
+		try
 		{
-			scheduledFlush.cancel(false);
+			scheduler.execute(() ->
+			{
+				if (scheduledFlush != null)
+				{
+					scheduledFlush.cancel(false);
+				}
+				scheduledFlush = null;
+				pendingPayload = null;
+			});
 		}
-		scheduledFlush = null;
-		pendingPayload = null;
+		catch (RejectedExecutionException ignored)
+		{
+		}
 	}
 
 	private void scheduleFlush(long pauseMs)
@@ -131,22 +169,23 @@ class GEDataSender
 	private void flush()
 	{
 		scheduledFlush = null;
-		if (inFlight || pendingPayload == null || rejectedToken != null)
+		if (inFlight || pendingPayload == null
+				|| rejectedToken != null && rejectedToken.equals(pendingToken))
 		{
 			return;
 		}
 
 		String payload = pendingPayload;
+		String key = pendingKey;
 		String token = pendingToken;
 
-		if (payload.equals(lastDeliveredPayload))
+		if (key.equals(lastDeliveredKey) && token.equals(lastDeliveredToken))
 		{
 			pendingPayload = null;
 			return;
 		}
 
 		inFlight = true;
-		status = Status.ACTIVE;
 		nextSendTimeMs = System.currentTimeMillis() + minSendIntervalMs;
 
 		Request request = new Request.Builder()
@@ -183,7 +222,7 @@ class GEDataSender
 
 				try
 				{
-					scheduler.execute(() -> handleResult(code, retryAfterMs, payload, token));
+					scheduler.execute(() -> handleResult(code, retryAfterMs, payload, key, token));
 				}
 				catch (RejectedExecutionException ignored)
 				{
@@ -192,19 +231,20 @@ class GEDataSender
 		});
 	}
 
-	private void handleResult(int code, long retryAfterMs, String sentPayload, String sentToken)
+	private void handleResult(int code, long retryAfterMs, String sentPayload, String sentKey, String sentToken)
 	{
 		inFlight = false;
 
 		if (code >= 200 && code < 300)
 		{
-			lastDeliveredPayload = sentPayload;
-			if (sentPayload.equals(pendingPayload))
+			lastDeliveredKey = sentKey;
+			lastDeliveredToken = sentToken;
+			// A snapshot waiting for a newer token still has to go with that token
+			if (sentToken.equals(pendingToken) && sentPayload.equals(pendingPayload))
 			{
 				pendingPayload = null;
 			}
 			currentBackoffMs = 0;
-			status = pendingPayload != null ? Status.ACTIVE : Status.IDLE;
 			log.debug("GE data sent, server returned {}", code);
 			if (pendingPayload != null)
 			{
@@ -215,16 +255,22 @@ class GEDataSender
 
 		if (code == 401 || code == 403)
 		{
-			rejectedToken = sentToken;
-			pendingPayload = null;
-			status = Status.TOKEN_REJECTED;
-			log.warn("API token rejected ({}), pausing sends until token changes", code);
+			// Only the token that was sent is rejected; a newer token waiting to send still goes
+			if (sentToken.equals(pendingToken))
+			{
+				rejectedToken = sentToken;
+				pendingPayload = null;
+				log.warn("API token rejected ({}), pausing sends until token changes", code);
+			}
+			else if (pendingPayload != null)
+			{
+				scheduleFlush(0);
+			}
 			return;
 		}
 
 		if (code == 429)
 		{
-			status = Status.RATE_LIMITED;
 			scheduleFlush(retryAfterMs);
 			return;
 		}
@@ -235,6 +281,11 @@ class GEDataSender
 			if (sentPayload.equals(pendingPayload))
 			{
 				pendingPayload = null;
+			}
+			else if (pendingPayload != null)
+			{
+				// A newer snapshot arrived while this one was in flight; it may be fine.
+				scheduleFlush(0);
 			}
 			return;
 		}
@@ -248,7 +299,6 @@ class GEDataSender
 				? initialBackoffMs
 				: Math.min(currentBackoffMs * 2, maxBackoffMs);
 		long jitter = (long) (currentBackoffMs * Math.random() * 0.25);
-		status = Status.BACKING_OFF;
 		scheduleFlush(currentBackoffMs + jitter);
 	}
 
