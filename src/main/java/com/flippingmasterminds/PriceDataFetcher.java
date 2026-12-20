@@ -18,23 +18,28 @@ import java.util.Map;
 @Slf4j
 class PriceDataFetcher
 {
-	private static final String LATEST_URL = "https://prices.runescape.wiki/api/v2/osrs/latest";
-	private static final String MAPPING_URL = "https://prices.runescape.wiki/api/v1/osrs/mapping";
-	private static final String LATEST_24H_URL = "https://prices.runescape.wiki/api/v2/osrs/24h";
-	private static final String USER_AGENT = "Flipping Masterminds RuneLite plugin - Discord: Lindor";
+	static final String USER_AGENT = "Discord: Lindor. (FMM Plugin)";
 
 	/** Historical snapshots only move hourly; item names rarely change. */
 	private static final long SNAPSHOT_TTL_MS = 60 * 60 * 1000L;
 	private static final long META_TTL_MS     = 24 * 60 * 60 * 1000L;
+	/** After the history or item names fail to refresh, how long before each is tried again. */
+	static final long RETRY_MS = 5 * 60 * 1000L;
+	/** A side that last traded longer ago than this no longer counts towards the current price. */
+	static final long MAX_PRICE_AGE_S = 24 * 60 * 60L;
 
 	private final OkHttpClient httpClient;
 	private final Gson gson;
 
 	// Cached between refreshes; only touched from the single fetch thread.
+	/** The market the cached data below belongs to. */
+	private Market cachedMarket;
 	private PriceAndVolume day, week, month, year;
 	private long snapshotsFetchedAt;
 	private Map<Integer, ItemMeta> meta;
 	private long metaFetchedAt;
+	/** When each last failed to refresh, or 0 if it hasn't since it last worked. */
+	private long snapshotsFailedAt, metaFailedAt;
 
 	PriceDataFetcher(OkHttpClient httpClient, Gson gson)
 	{
@@ -42,35 +47,112 @@ class PriceDataFetcher
 		this.gson = gson;
 	}
 
-	FetchResult fetchAll() throws IOException
+	/**
+	 * Fetch the market's latest prices, refreshing the historical snapshots and item names when they
+	 * are due. If only those fail, the latest prices are still returned with whatever was
+	 * cached before (possibly nothing) and {@link FetchResult#complete} is false. Each that failed
+	 * is tried again at most every {@link #RETRY_MS}, not on every fetch.
+	 *
+	 * A market without wiki prices is never fetched: it gets an empty, incomplete result.
+	 *
+	 * @throws IOException if the latest prices themselves could not be fetched
+	 */
+	FetchResult fetchAll(Market market) throws IOException
 	{
-		LatestPriceResult latestResult = fetchLatestPrices(LATEST_URL);
+		return fetchAll(market, System.currentTimeMillis());
+	}
 
-		long nowMs = System.currentTimeMillis();
+	FetchResult fetchAll(Market market, long nowMs) throws IOException
+	{
+		if (market == null || !market.hasPrices())
+		{
+			log.warn("Not fetching prices for {}: it has no wiki prices", market);
+			Map<Integer, Long> none = new HashMap<>();
+			return new FetchResult(market, new LatestPriceResult(none, none, none, none, none),
+					null, null, null, null, null, false);
+		}
+
+		if (market != cachedMarket)
+		{
+			// Nothing cached for another market applies to this one.
+			day = week = month = year = null;
+			meta = null;
+			snapshotsFailedAt = metaFailedAt = 0;
+			cachedMarket = market;
+		}
+
+		LatestPriceResult latestResult = fetchLatestPrices(market.url("latest"));
+
+		// The snapshots and item names are fetched separately, so one failing doesn't hold up the other.
+		boolean complete = true;
 		if (day == null || nowMs - snapshotsFetchedAt >= SNAPSHOT_TTL_MS)
 		{
-			long now = Instant.now().getEpochSecond();
-			PriceAndVolume d = fetchPricesAndVolume(makeUrl1h(now, 86_400));
-			PriceAndVolume w = fetchPricesAndVolume(makeUrl1h(now, 604_800));
-			PriceAndVolume m = fetchPricesAndVolume(makeUrl24h(now, 2_629_743));
-			PriceAndVolume y = fetchPricesAndVolume(makeUrl24h(now, 31_556_926));
-			// The snapshots above only cover a single bucket at the start of each window,
-			// so every range uses the trailing 24h volume instead.
-			Map<Integer, Long> dailyVolume = fetchPricesAndVolume(LATEST_24H_URL).volume;
-			day   = new PriceAndVolume(d.prices, dailyVolume);
-			week  = new PriceAndVolume(w.prices, dailyVolume);
-			month = new PriceAndVolume(m.prices, dailyVolume);
-			year  = new PriceAndVolume(y.prices, dailyVolume);
-			snapshotsFetchedAt = nowMs;
+			if (canRetry(snapshotsFailedAt, nowMs))
+			{
+				try
+				{
+					refreshSnapshots(market);
+					snapshotsFetchedAt = nowMs;
+					snapshotsFailedAt = 0;
+				}
+				catch (IOException | RuntimeException e)
+				{
+					log.warn("Could not refresh price history: {}", e.toString());
+					snapshotsFailedAt = nowMs;
+					complete = false;
+				}
+			}
+			else
+			{
+				complete = false;
+			}
 		}
-
 		if (meta == null || nowMs - metaFetchedAt >= META_TTL_MS)
 		{
-			meta = fetchItemMeta(MAPPING_URL);
-			metaFetchedAt = nowMs;
+			if (canRetry(metaFailedAt, nowMs))
+			{
+				try
+				{
+					meta = fetchItemMeta(market.url("mapping"));
+					metaFetchedAt = nowMs;
+					metaFailedAt = 0;
+				}
+				catch (IOException | RuntimeException e)
+				{
+					log.warn("Could not refresh item names: {}", e.toString());
+					metaFailedAt = nowMs;
+					complete = false;
+				}
+			}
+			else
+			{
+				complete = false;
+			}
 		}
 
-		return new FetchResult(latestResult, day, week, month, year, meta);
+		return new FetchResult(market, latestResult, day, week, month, year, meta, complete);
+	}
+
+	/** Whether something that last failed at {@code failedAt} (0 for never) may be tried again. */
+	static boolean canRetry(long failedAt, long nowMs)
+	{
+		return failedAt == 0 || nowMs - failedAt >= RETRY_MS;
+	}
+
+	private void refreshSnapshots(Market market) throws IOException
+	{
+		long now = Instant.now().getEpochSecond();
+		PriceAndVolume d = fetchPricesAndVolume(makeUrl1h(market, now, 86_400));
+		PriceAndVolume w = fetchPricesAndVolume(makeUrl1h(market, now, 604_800));
+		PriceAndVolume m = fetchPricesAndVolume(makeUrl24h(market, now, 2_629_743));
+		PriceAndVolume y = fetchPricesAndVolume(makeUrl24h(market, now, 31_556_926));
+		// The snapshots above only cover a single bucket at the start of each window,
+		// so every range uses the trailing 24h volume instead.
+		Map<Integer, Long> dailyVolume = fetchPricesAndVolume(market.url("24h")).volume;
+		day   = new PriceAndVolume(d.prices, dailyVolume);
+		week  = new PriceAndVolume(w.prices, dailyVolume);
+		month = new PriceAndVolume(m.prices, dailyVolume);
+		year  = new PriceAndVolume(y.prices, dailyVolume);
 	}
 
 	LatestPriceResult fetchLatestPrices(String urlStr) throws IOException
@@ -89,38 +171,67 @@ class PriceDataFetcher
 
 			try (Reader reader = response.body().charStream())
 			{
-				Map<Integer, Long> map    = new HashMap<>();
-				Map<Integer, Long> high   = new HashMap<>();
-				Map<Integer, Long> low    = new HashMap<>();
 				JsonObject root = gson.fromJson(reader, JsonObject.class);
-				JsonObject data = root.getAsJsonObject("data");
-
-				for (String key : data.keySet())
-				{
-					try
-					{
-						int id  = Integer.parseInt(key);
-						JsonObject obj = data.getAsJsonObject(key);
-						if (obj.has("high") && obj.has("low")
-								&& !obj.get("high").isJsonNull()
-								&& !obj.get("low").isJsonNull())
-						{
-							long h = obj.get("high").getAsLong();
-							long l = obj.get("low").getAsLong();
-							map.put(id, (h + l) / 2);
-							high.put(id, h);
-							low.put(id, l);
-						}
-					}
-					catch (Exception e)
-					{
-						log.debug("Skipping item {} in latest prices: {}", key, e.getMessage());
-					}
-				}
-
-				return new LatestPriceResult(map, high, low);
+				return parseLatest(root.getAsJsonObject("data"), Instant.now().getEpochSecond());
 			}
 		}
+	}
+
+	/**
+	 * Parse the wiki {@code /latest} data, one {@code high, highTime, low, lowTime} object
+	 * per item id. The high and low maps hold every known price, however old. The baseline
+	 * (current price) is the average of the sides traded within {@link #MAX_PRICE_AGE_S},
+	 * so an item nobody has traded recently has no baseline. The times each side last traded
+	 * are kept where the wiki gives them.
+	 */
+	static LatestPriceResult parseLatest(JsonObject data, long nowSec)
+	{
+		Map<Integer, Long> map      = new HashMap<>();
+		Map<Integer, Long> high     = new HashMap<>();
+		Map<Integer, Long> low      = new HashMap<>();
+		Map<Integer, Long> highTime = new HashMap<>();
+		Map<Integer, Long> lowTime  = new HashMap<>();
+		if (data == null) return new LatestPriceResult(map, high, low, highTime, lowTime);
+
+		for (String key : data.keySet())
+		{
+			try
+			{
+				int id  = Integer.parseInt(key);
+				JsonObject obj = data.getAsJsonObject(key);
+				Long h = longOrNull(obj, "high");
+				Long l = longOrNull(obj, "low");
+				Long ht = longOrNull(obj, "highTime");
+				Long lt = longOrNull(obj, "lowTime");
+				if (h != null) high.put(id, h);
+				if (l != null) low.put(id, l);
+				if (h != null && ht != null) highTime.put(id, ht);
+				if (l != null && lt != null) lowTime.put(id, lt);
+
+				boolean freshHigh = h != null && isFresh(ht, nowSec);
+				boolean freshLow  = l != null && isFresh(lt, nowSec);
+				if (freshHigh && freshLow) map.put(id, (h + l) / 2);
+				else if (freshHigh)        map.put(id, h);
+				else if (freshLow)         map.put(id, l);
+			}
+			catch (Exception e)
+			{
+				log.debug("Skipping item {} in latest prices: {}", key, e.getMessage());
+			}
+		}
+
+		return new LatestPriceResult(map, high, low, highTime, lowTime);
+	}
+
+	private static Long longOrNull(JsonObject obj, String field)
+	{
+		return obj.has(field) && !obj.get(field).isJsonNull() ? obj.get(field).getAsLong() : null;
+	}
+
+	/** A missing trade time counts as fresh. */
+	private static boolean isFresh(Long timeSec, long nowSec)
+	{
+		return timeSec == null || nowSec - timeSec <= MAX_PRICE_AGE_S;
 	}
 
 	PriceAndVolume fetchPricesAndVolume(String urlStr) throws IOException
@@ -202,7 +313,7 @@ class PriceDataFetcher
 		}
 	}
 
-	/** Parse the wiki {@code /mapping} response: an array of {@code {id, name, ...}} objects. */
+	/** Parse the wiki {@code /mapping} response: an array of {@code {id, name, limit, ...}} objects. */
 	static Map<Integer, ItemMeta> parseMapping(JsonArray items)
 	{
 		Map<Integer, ItemMeta> map = new HashMap<>();
@@ -215,7 +326,9 @@ class PriceDataFetcher
 				int id = obj.get("id").getAsInt();
 				String name = obj.has("name") && !obj.get("name").isJsonNull()
 						? obj.get("name").getAsString() : "Item " + id;
-				map.put(id, new ItemMeta(id, name));
+				int limit = obj.has("limit") && !obj.get("limit").isJsonNull()
+						? obj.get("limit").getAsInt() : 0;
+				map.put(id, new ItemMeta(id, name, limit));
 			}
 			catch (Exception e)
 			{
@@ -225,18 +338,18 @@ class PriceDataFetcher
 		return map;
 	}
 
-	static String makeUrl1h(long now, long offset)
+	static String makeUrl1h(Market market, long now, long offset)
 	{
 		long ts = now - offset;
 		ts -= ts % 3600;
-		return "https://prices.runescape.wiki/api/v2/osrs/1h?timestamp=" + ts;
+		return market.url("1h?timestamp=" + ts);
 	}
 
-	static String makeUrl24h(long now, long offset)
+	static String makeUrl24h(Market market, long now, long offset)
 	{
 		long ts = now - offset;
 		ts -= ts % 86400;
-		return "https://prices.runescape.wiki/api/v2/osrs/24h?timestamp=" + ts;
+		return market.url("24h?timestamp=" + ts);
 	}
 
 	// ── Result types ─────────────────────────────────────────────────────────
@@ -249,12 +362,19 @@ class PriceDataFetcher
 		final PriceAndVolume month;
 		final PriceAndVolume year;
 		final Map<Integer, ItemMeta> itemMeta;
+		/** False if the snapshots or item names could not be refreshed; they may then be old or null. */
+		final boolean complete;
 
-		FetchResult(LatestPriceResult latest,
+		/** The market these prices are for. */
+		final Market market;
+
+		FetchResult(Market market, LatestPriceResult latest,
 					PriceAndVolume day, PriceAndVolume week,
 					PriceAndVolume month, PriceAndVolume year,
-					Map<Integer, ItemMeta> itemMeta)
+					Map<Integer, ItemMeta> itemMeta, boolean complete)
 		{
+			this.market = market;
+			this.complete = complete;
 			this.latest   = latest;
 			this.day      = day;
 			this.week     = week;
@@ -267,14 +387,22 @@ class PriceDataFetcher
 	static class LatestPriceResult
 	{
 		final Map<Integer, Long> baseline;
+		/** The latest insta-buy price: what a sell offer gets. */
 		final Map<Integer, Long> high;
+		/** The latest insta-sell price: what a buy offer pays. */
 		final Map<Integer, Long> low;
+		/** When each side last traded, in epoch seconds. */
+		final Map<Integer, Long> highTime;
+		final Map<Integer, Long> lowTime;
 
-		LatestPriceResult(Map<Integer, Long> baseline, Map<Integer, Long> high, Map<Integer, Long> low)
+		LatestPriceResult(Map<Integer, Long> baseline, Map<Integer, Long> high, Map<Integer, Long> low,
+						  Map<Integer, Long> highTime, Map<Integer, Long> lowTime)
 		{
 			this.baseline = baseline;
 			this.high     = high;
 			this.low      = low;
+			this.highTime = highTime;
+			this.lowTime  = lowTime;
 		}
 	}
 

@@ -12,6 +12,8 @@ class GeHistoryEntry
 	long total;
 	/** Coins per item, as shown in the "= X each" line. */
 	long each;
+	/** GE tax on a sale as the game showed it, "(before tax - tax)"; 0 if not known. */
+	long tax;
 	/** When the trade was collected, in epoch millis; 0 if unknown (e.g. collected outside RuneLite). */
 	long timestamp;
 
@@ -38,7 +40,9 @@ class GeHistoryEntry
 	/** Copy with the given timestamp. */
 	GeHistoryEntry withTime(long time)
 	{
-		return new GeHistoryEntry(buy, itemId, quantity, total, each, time);
+		GeHistoryEntry e = new GeHistoryEntry(buy, itemId, quantity, total, each, time);
+		e.tax = tax;
+		return e;
 	}
 
 	/** Whether two entries describe the same row in the native history list. */

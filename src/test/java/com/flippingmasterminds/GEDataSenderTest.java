@@ -240,4 +240,121 @@ public class GEDataSenderTest
 		assertNotNull("Should resume after second token change", r3);
 		assertEquals("{\"a\":3}", r3.getBody().readUtf8());
 	}
+
+	@Test
+	public void testNewerPayloadIsSentAfter400() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(400).setHeadersDelay(150, TimeUnit.MILLISECONDS));
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"bad\":true}", "token");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		// Arrives while the first request is still waiting for its 400.
+		sender.submit("{\"good\":true}", "token");
+
+		RecordedRequest r2 = server.takeRequest(2, TimeUnit.SECONDS);
+		assertNotNull("Newer payload should be sent after the bad one is dropped", r2);
+		assertEquals("{\"good\":true}", r2.getBody().readUtf8());
+	}
+
+	@Test
+	public void testDedupeKeyIgnoresPayloadDifferences() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(200));
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"reason\":\"a\",\"offers\":1}", "offers:1", "token");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		Thread.sleep(100);
+
+		sender.submit("{\"reason\":\"b\",\"offers\":1}", "offers:1", "token");
+		Thread.sleep(200);
+		assertEquals("Same key should be skipped", 1, server.getRequestCount());
+
+		sender.submit("{\"reason\":\"b\",\"offers\":2}", "offers:2", "token");
+		assertNotNull("Changed key should be sent", server.takeRequest(2, TimeUnit.SECONDS));
+	}
+
+	@Test
+	public void testNothingIsSentWithoutAToken() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"test\":1}", "");
+		Thread.sleep(200);
+		assertEquals(0, server.getRequestCount());
+	}
+
+	@Test
+	public void testTokenClearedDuringBackoffSendsNothing() throws Exception
+	{
+		sender.initialBackoffMs = 300;
+		server.enqueue(new MockResponse().setResponseCode(500));
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"test\":1}", "token");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		// The retry is waiting when the token is cleared
+		Thread.sleep(100);
+		sender.onTokenChanged("");
+
+		assertNull("Nothing should be sent once the token is cleared",
+				server.takeRequest(800, TimeUnit.MILLISECONDS));
+	}
+
+	@Test
+	public void testRejectionOfOldTokenDoesNotBlockNewToken() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(401).setHeadersDelay(300, TimeUnit.MILLISECONDS));
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"a\":1}", "token-a");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		// The token changes while token A's request is still waiting for its 401
+		sender.onTokenChanged("token-b");
+		sender.submit("{\"b\":1}", "token-b");
+
+		RecordedRequest r2 = server.takeRequest(2, TimeUnit.SECONDS);
+		assertNotNull("Token B's snapshot should still be sent", r2);
+		assertEquals("Bearer token-b", r2.getHeader("Authorization"));
+		assertEquals("{\"b\":1}", r2.getBody().readUtf8());
+
+		server.enqueue(new MockResponse().setResponseCode(200));
+		sender.submit("{\"b\":2}", "token-b");
+		assertNotNull("Token B isn't rejected", server.takeRequest(2, TimeUnit.SECONDS));
+	}
+
+	@Test
+	public void testANewTokenGetsTheSameSnapshotAgain() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(200));
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"s\":1}", "key", "token-a");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		Thread.sleep(100);
+
+		sender.onTokenChanged("token-b");
+		sender.submit("{\"s\":1}", "key", "token-b");
+		RecordedRequest r2 = server.takeRequest(2, TimeUnit.SECONDS);
+		assertNotNull("The new token's account should get the snapshot", r2);
+		assertEquals("Bearer token-b", r2.getHeader("Authorization"));
+	}
+
+	@Test
+	public void testSuccessForOldTokenKeepsTheNewTokensSnapshot() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(200).setHeadersDelay(300, TimeUnit.MILLISECONDS));
+		server.enqueue(new MockResponse().setResponseCode(200));
+
+		sender.submit("{\"s\":1}", "token-a");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		// The same snapshot for a new token, while token A's request is still waiting
+		sender.onTokenChanged("token-b");
+		sender.submit("{\"s\":1}", "token-b");
+
+		RecordedRequest r2 = server.takeRequest(2, TimeUnit.SECONDS);
+		assertNotNull("Token B's snapshot should still be sent", r2);
+		assertEquals("Bearer token-b", r2.getHeader("Authorization"));
+	}
 }

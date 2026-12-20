@@ -3,8 +3,6 @@ package com.flippingmasterminds;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
-import net.runelite.api.GrandExchangeOffer;
-import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.Point;
 import net.runelite.api.ScriptID;
 import net.runelite.api.gameval.InterfaceID;
@@ -29,7 +27,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -54,8 +51,13 @@ class GeHistoryExtender
 {
 	/** The game builds each history row out of this many widgets. */
 	static final int WIDGETS_PER_ROW = 6;
-	/** Upper bound on archived rows shown, to keep the widget count reasonable. */
-	static final int MAX_EXTRA_ROWS = 2000;
+	/** Most older trades saved per account: about 1 MB, and quick to load and sync. */
+	static final int MAX_EXTRA_ROWS = 10_000;
+	/**
+	 * Most of them shown in the history window. Each is {@link #WIDGETS_PER_ROW} widgets made when
+	 * it opens, so the rest are kept for the profit tracker only.
+	 */
+	static final int MAX_SHOWN_ROWS = 2_000;
 	// Positions within a row's widgets: "Bought:"/"Sold:" text, item icon, price text.
 	private static final int LABEL_IDX = 2;
 	private static final int ITEM_IDX  = 4;
@@ -65,6 +67,8 @@ class GeHistoryExtender
 	private static final Pattern NUMBER = Pattern.compile("\\d[\\d,]*");
 	/** Matches when the text following a number marks it as the per-item price ("= 125 each"). */
 	private static final Pattern EACH_AFTER = Pattern.compile("^\\s*(coins?\\s*)?each");
+	/** Colour of the game's "= X each" line. */
+	private static final String EACH_COLOR = "ff9040";
 
 	private final Client client;
 	private final ClientThread clientThread;
@@ -79,12 +83,19 @@ class GeHistoryExtender
 
 	/** Dynamic child count after the last injection; a change means the game rebuilt the list. */
 	private int injectedChildCount = -1;
+	/**
+	 * The game's first row widget when we last injected. The game makes new widgets when it rebuilds
+	 * the list, so a different one means a rebuild even if the child count came out the same.
+	 */
+	private Widget firstNative;
 	/** Native child count and scroll height before injection. */
 	private int nativeChildCount;
 	private int nativeScrollHeight;
 	/** Re-inject on the next tick without waiting for the game to rebuild the list. */
 	private boolean refresh;
 	private final List<Widget> injected = new ArrayList<>();
+	/** Told the current market's whole history, newest first, each time it has been read. */
+	private Consumer<List<GeHistoryEntry>> historyListener;
 
 	GeHistoryExtender(Client client, ClientThread clientThread, ChatboxPanelManager chatboxPanelManager,
 					  ItemManager itemManager, GeHistoryStore store, FlippingMastermindsConfig config,
@@ -102,68 +113,55 @@ class GeHistoryExtender
 		this.latestLow           = latestLow;
 	}
 
+	void setHistoryListener(Consumer<List<GeHistoryEntry>> historyListener)
+	{
+		this.historyListener = historyListener;
+	}
+
+	/** Finds a flip by its number in the Profit tab, for searches such as "#123". */
+	private java.util.function.LongFunction<GeHistoryFilter.FlipWindow> flipLookup = id -> null;
+
+	void setFlipLookup(java.util.function.LongFunction<GeHistoryFilter.FlipWindow> flipLookup)
+	{
+		this.flipLookup = flipLookup;
+	}
+
 	/** Start reading the account's saved history in the background. */
 	void preloadHistory(long accountHash)
 	{
 		store.preload(accountHash);
 	}
 
+	/**
+	 * The economy of the world the player is on: each has its own GE, so its own history. Call
+	 * when it is known or changes (startup, login, hop), before trades are recorded or read.
+	 * The rows shown for the old one are taken out, and the next tick shows this one's.
+	 */
+	void setMarket(Market market)
+	{
+		if (market == null) market = Market.OSRS;
+		if (market == store.market()) return;
+		store.setMarket(market);
+		removeInjected();
+	}
+
+	/** The economy whose history is shown and recorded. */
+	Market getMarket()
+	{
+		return store.market();
+	}
+
 	// ── Live recording ───────────────────────────────────────────────────────
 
-	/** Finished offers waiting to be collected, by slot. */
-	private final Map<Integer, GeHistoryEntry> awaitingCollection = new HashMap<>();
-	private long awaitingAccount = -1;
-
 	/**
-	 * Trades are recorded when they are collected, because that is when the game adds
-	 * them to its trade history; the collection time is the time shown for the trade.
-	 *
-	 * @param settling true while the client is still replaying offer states after login
+	 * Record a trade the player just collected (see {@link GeTradeWatcher}); the collection
+	 * time is the time shown for the trade.
 	 */
-	void onOfferChanged(int slot, GrandExchangeOffer offer, boolean settling)
+	void recordCollected(GeHistoryEntry collected)
 	{
 		// The store is only touched when something is collected, so the login replay never
 		// forces a disk read before the background preload has finished.
-		long account = client.getAccountHash();
-		if (account == -1) return;
-		if (account != awaitingAccount)
-		{
-			awaitingCollection.clear();
-			awaitingAccount = account;
-		}
-
-		switch (offer.getState())
-		{
-			case BOUGHT:
-			case SOLD:
-			case CANCELLED_BUY:
-			case CANCELLED_SELL:
-				// Finished: remember it until the slot is collected (nothing traded, nothing to record).
-				int qty = offer.getQuantitySold();
-				if (qty <= 0)
-				{
-					awaitingCollection.remove(slot);
-					return;
-				}
-				boolean buy = offer.getState() == GrandExchangeOfferState.BOUGHT
-						|| offer.getState() == GrandExchangeOfferState.CANCELLED_BUY;
-				long spent = offer.getSpent();
-				awaitingCollection.put(slot, new GeHistoryEntry(buy, offer.getItemId(), qty, spent, spent / qty, 0));
-				return;
-			case EMPTY:
-				// Login replays EMPTY before each slot's real state; that isn't a collection.
-				if (settling) return;
-				GeHistoryEntry collected = awaitingCollection.remove(slot);
-				if (collected != null && store.ensureAccount(account))
-				{
-					collected.timestamp = System.currentTimeMillis();
-					store.recordLive(collected);
-				}
-				return;
-			default:
-				// A new offer is active in the slot.
-				awaitingCollection.remove(slot);
-		}
+		if (store.ensureAccount(client.getAccountHash())) store.recordLive(collected);
 	}
 
 	// ── History interface ────────────────────────────────────────────────────
@@ -179,6 +177,7 @@ class GeHistoryExtender
 		if (list == null || list.isHidden())
 		{
 			injectedChildCount = -1;
+			firstNative = null;
 			refresh = false;
 			injected.clear();
 			labels.clear();
@@ -203,7 +202,7 @@ class GeHistoryExtender
 
 		Widget[] kids = list.getDynamicChildren();
 		int total = kids == null ? 0 : kids.length;
-		if (total == 0 || (total == injectedChildCount && !refresh))
+		if (total == 0 || (total == injectedChildCount && kids[0] == firstNative && !refresh))
 		{
 			long now = System.currentTimeMillis();
 			if (filterDueAt != 0 && now >= filterDueAt)
@@ -219,9 +218,11 @@ class GeHistoryExtender
 		}
 
 		// Either the game rebuilt the list or removeInjected() took our widgets out;
-		// both leave only the game's rows and its own scroll height.
-		nativeChildCount   = total;
+		// both leave only the game's rows and its own scroll height. The game's rows come
+		// first; anything after them (another plugin's widgets, say) isn't read.
+		nativeChildCount   = nativeCount(kids);
 		nativeScrollHeight = list.getScrollHeight();
+		firstNative = kids[0];
 		refresh = false;
 		injected.clear();
 		labels.clear();
@@ -234,9 +235,9 @@ class GeHistoryExtender
 		int count = nativeChildCount;
 		if (client.getGameState() != GameState.LOGGED_IN) return;
 		if (!store.ensureAccount(client.getAccountHash())) return;
-		if (count % WIDGETS_PER_ROW != 0)
+		if (count == 0)
 		{
-			log.debug("GE history has {} widgets, expected a multiple of {}", count, WIDGETS_PER_ROW);
+			log.debug("GE history has {} widgets but no whole rows of {}", total, WIDGETS_PER_ROW);
 			return;
 		}
 
@@ -258,6 +259,17 @@ class GeHistoryExtender
 				nativeRows, Math.min(MAX_EXTRA_ROWS, Math.max(0, config.extendedGeHistorySize())));
 		List<GeHistoryEntry> archive = sync.archive;
 
+		if (historyListener != null)
+		{
+			List<GeHistoryEntry> whole = new ArrayList<>(nativeRows.size() + archive.size());
+			for (int r = 0; r < nativeRows.size(); r++)
+			{
+				whole.add(nativeRows.get(r).withTime(sync.nativeTimes[r]));
+			}
+			whole.addAll(archive);
+			historyListener.accept(whole);
+		}
+
 		// 3. Track the game's rows so they can be filtered and given trade-age labels.
 		pitch = rowPitch(kids, nativeRows.size());
 		for (int r = 0; r < nativeRows.size(); r++)
@@ -272,13 +284,25 @@ class GeHistoryExtender
 		// 4. Add archived rows below them, then apply the current search/filter.
 		if (!archive.isEmpty() && pitch > 0)
 		{
-			inject(list, kids, nativeRows, archive);
+			inject(list, kids, nativeRows, archive.size() > MAX_SHOWN_ROWS ? archive.subList(0, MAX_SHOWN_ROWS) : archive);
 		}
 		Widget[] after = list.getDynamicChildren();
 		injectedChildCount = after == null ? 0 : after.length;
 		fullScrollHeight = list.getScrollHeight();
 		updateLabels();
 		applyFilter(list, false);
+	}
+
+	/**
+	 * How many of the list's widgets are the game's rows: the unbroken run at the start, cut to
+	 * whole rows. Widgets added after them by something else, and gaps left where ours were
+	 * removed, are left out.
+	 */
+	static int nativeCount(Widget[] kids)
+	{
+		int n = 0;
+		while (n < kids.length && kids[n] != null) n++;
+		return n - n % WIDGETS_PER_ROW;
 	}
 
 	// ── Search ───────────────────────────────────────────────────────────────
@@ -613,7 +637,7 @@ class GeHistoryExtender
 
 	private void openSearch()
 	{
-		searchInput = chatboxPanelManager.openTextInput("Search trade history (name, >100m, each<5k, 1m-5m)")
+		searchInput = chatboxPanelManager.openTextInput("Search trade history (name, >100m, each<5k, 1m-5m, #flip)")
 				.value(query)
 				.onChanged(s -> clientThread.invokeLater(() -> setQuery(s)))
 				.onDone((Consumer<String>) s -> clientThread.invokeLater(() -> setQuery(s)))
@@ -645,7 +669,7 @@ class GeHistoryExtender
 	private void applyFilter(Widget list, boolean scrollToTop)
 	{
 		if (rows.isEmpty() || pitch <= 0) return;
-		GeHistoryFilter filter = GeHistoryFilter.parse(query);
+		GeHistoryFilter filter = GeHistoryFilter.parse(query, flipLookup);
 
 		Row[] stripes = {rows.get(0), rows.size() > 1 ? rows.get(1) : rows.get(0)};
 
@@ -980,7 +1004,7 @@ class GeHistoryExtender
 		}
 		closeSearchInput();
 		for (Widget w : searchWidgets) w.setHidden(true);
-		if (headerParent != null) removeTrailing(headerParent, searchWidgets);
+		if (headerParent != null) removeOurs(headerParent, searchWidgets);
 		headerParent = null;
 		searchWidgets.clear();
 		sideButtons.clear();
@@ -996,7 +1020,7 @@ class GeHistoryExtender
 		{
 			w.setHidden(true);
 		}
-		removeTrailing(list, injected);
+		removeOurs(list, injected);
 		injected.clear();
 		list.setScrollHeight(nativeScrollHeight);
 		list.revalidateScroll();
@@ -1006,20 +1030,35 @@ class GeHistoryExtender
 	}
 
 	/**
-	 * Drop our widgets from the end of {@code parent}'s dynamic children so they don't pile
-	 * up across re-injections. Only trailing ones are removed, so other children keep their
-	 * indexes; anything of ours that isn't at the end simply stays hidden.
+	 * Take our widgets out of {@code parent}'s dynamic children so they don't pile up across
+	 * re-injections, wherever they are: something else may have added children after ours.
+	 * Ours become gaps, so other children keep their indexes, and gaps at the end are dropped.
 	 */
-	private static void removeTrailing(Widget parent, List<Widget> ours)
+	private static void removeOurs(Widget parent, List<Widget> ours)
 	{
 		Widget[] all = parent.getChildren();
 		if (all == null || ours.isEmpty()) return;
+		Widget[] left = withoutOurs(all, ours);
+		if (left != all) parent.setChildren(left);
+	}
 
+	/** The children with ours set to null and trailing nulls dropped; the same array if nothing changed. */
+	static Widget[] withoutOurs(Widget[] all, List<Widget> ours)
+	{
 		Set<Widget> mine = Collections.newSetFromMap(new IdentityHashMap<>());
 		mine.addAll(ours);
-		int keep = all.length;
-		while (keep > 0 && (all[keep - 1] == null || mine.contains(all[keep - 1]))) keep--;
-		if (keep < all.length) parent.setChildren(Arrays.copyOf(all, keep));
+		Widget[] left = all;
+		for (int i = 0; i < all.length; i++)
+		{
+			if (all[i] != null && mine.contains(all[i]))
+			{
+				if (left == all) left = all.clone();
+				left[i] = null;
+			}
+		}
+		int keep = left.length;
+		while (keep > 0 && left[keep - 1] == null) keep--;
+		return keep == left.length ? left : Arrays.copyOf(left, keep);
 	}
 
 	static GeHistoryEntry parseRow(Widget[] kids, int start)
@@ -1042,7 +1081,9 @@ class GeHistoryExtender
 		long[] prices = parsePrices(price.getText(), qty);
 		if (prices == null) return null;
 
-		return new GeHistoryEntry(buy, itemId, qty, prices[0], prices[1], 0);
+		GeHistoryEntry e = new GeHistoryEntry(buy, itemId, qty, prices[0], prices[1], 0);
+		if (!buy) e.tax = parseTax(price.getText());
+		return e;
 	}
 
 	/** @return {total, each} parsed from the price text, or null */
@@ -1085,6 +1126,16 @@ class GeHistoryExtender
 		int bottom = nativeScrollHeight;
 		createDivider(list);
 		layoutDivider(list, rowTop() + n * pitch, true);
+		String bracketLine = null;
+		for (int r = 0; r < n && bracketLine == null; r++)
+		{
+			String priceText = kids[r * WIDGETS_PER_ROW + PRICE_IDX].getText();
+			if (priceText == null) continue;
+			for (String line : priceText.split("<br>"))
+			{
+				if (Text.removeTags(line).trim().startsWith("(")) bracketLine = line;
+			}
+		}
 		for (int m = 0; m < archive.size(); m++)
 		{
 			GeHistoryEntry entry = archive.get(m);
@@ -1122,11 +1173,11 @@ class GeHistoryExtender
 					}
 					else if (j == PRICE_IDX)
 					{
-						text = rewritePrices(text, entry);
+						text = rewritePrices(text, entry, bracketLine);
 					}
 					else if (!templateName.isEmpty() && text.contains(templateName))
 					{
-						text = text.replace(templateName, newName);
+						text = rewriteName(text, templateName, newName, entry.quantity);
 					}
 					dst.setText(text);
 				}
@@ -1185,12 +1236,152 @@ class GeHistoryExtender
 		return best;
 	}
 
+	/** The "x 4" under a name, with the line break before it. */
+	private static final Pattern QUANTITY_LINE = Pattern.compile("<br>\\s*x\\s*\\d[\\d,]*");
+
+	/**
+	 * The name text with the template's item and quantity swapped for the trade's: the game
+	 * shows "x N" under the name only for more than one item.
+	 */
+	static String rewriteName(String raw, String templateName, String newName, int quantity)
+	{
+		String text = QUANTITY_LINE.matcher(raw.replace(templateName, newName)).replaceAll("");
+		return quantity > 1 ? text + "<br>x " + QuantityFormatter.formatNumber(quantity) : text;
+	}
+
 	/** Swap the numbers in the price text, leaving tags and wording untouched. */
 	static String rewritePrices(String raw, GeHistoryEntry entry)
 	{
-		// "each" may follow in the same text run or after a tag.
-		return TaggedText.replace(raw, NUMBER, (m, after) -> QuantityFormatter.formatNumber(
-				EACH_AFTER.matcher(Text.removeTags(after)).find() ? entry.each : entry.total));
+		return rewritePrices(raw, entry, null);
+	}
+
+	/**
+	 * Swap the numbers in the price text, leaving tags and wording untouched. The game writes
+	 * up to three lines: the total, "(before tax - tax)" on a sale, and "= X each" for more
+	 * than one item. Lines the trade doesn't have are dropped; {@code bracketLine}, a sale's
+	 * tax line from the game's rows, is the pattern for one the template lacks.
+	 */
+	static String rewritePrices(String raw, GeHistoryEntry entry, String bracketLine)
+	{
+		long tax = taxOf(entry);
+		String main = null, bracket = null, each = null;
+		for (String line : raw.split("<br>"))
+		{
+			String plain = Text.removeTags(line).trim();
+			if (plain.startsWith("(")) bracket = line;
+			else if (plain.contains("each")) each = line;
+			else if (main == null) main = line;
+		}
+		if (bracket == null) bracket = bracketLine;
+
+		StringBuilder text = new StringBuilder();
+		if (main != null) text.append(TaggedText.replace(main, NUMBER,
+				(m, after) -> QuantityFormatter.formatNumber(entry.total)));
+		if (!entry.buy && tax > 0 && bracket != null)
+		{
+			int[] n = {0};
+			text.append("<br>").append(TaggedText.replace(bracket, NUMBER, (m, after) ->
+					QuantityFormatter.formatNumber(n[0]++ == 0 ? entry.total + tax : tax)));
+		}
+		if (entry.quantity > 1)
+		{
+			String eachText = QuantityFormatter.formatNumber(entry.each);
+			text.append("<br>").append(each != null
+					? TaggedText.replace(each, NUMBER, (m, after) -> eachText)
+					: "<col=" + EACH_COLOR + ">= " + eachText + " each</col>");
+		}
+		return text.toString();
+	}
+
+	/** The "(before tax - tax)" line of a sale in the game's price text. */
+	private static final Pattern TAX_BRACKET = Pattern.compile("\\(\\s*([\\d,]+)\\s*-\\s*([\\d,]+)\\s*\\)");
+
+	/** The tax the game shows in a sale's price text, or 0 if it shows none. */
+	static long parseTax(String rawText)
+	{
+		Matcher m = TAX_BRACKET.matcher(Text.removeTags(nullToEmpty(rawText).replace("<br>", " ")));
+		if (!m.find()) return 0;
+		try
+		{
+			return Long.parseLong(m.group(2).replace(",", ""));
+		}
+		catch (NumberFormatException e)
+		{
+			return 0;
+		}
+	}
+
+	/**
+	 * The tax taken off a sale: as the game showed it, or for trades saved without it,
+	 * worked out from the price each by the rules on the day it sold.
+	 */
+	static long taxOf(GeHistoryEntry e)
+	{
+		if (e.buy) return 0;
+		if (e.tax > 0) return e.tax;
+		long price = GeTax.priceForNet(e.itemId, e.each, e.timestamp);
+		return e.quantity * GeTax.perItem(e.itemId, price, e.timestamp);
+	}
+
+	/** The price text with commas in every number: "1234567 coins" becomes "1,234,567 coins". */
+	static String withCommas(String raw)
+	{
+		return TaggedText.replace(raw, NUMBER, (m, after) ->
+		{
+			try
+			{
+				return QuantityFormatter.formatNumber(Long.parseLong(m.group().replace(",", "")));
+			}
+			catch (NumberFormatException e)
+			{
+				return m.group();
+			}
+		});
+	}
+
+	// ── Commas in the game's rows ────────────────────────────────────────────
+
+	/** The game's price texts given commas: each widget's text before, and the text set on it. */
+	private final Map<Widget, String[]> commaTexts = new IdentityHashMap<>();
+
+	/**
+	 * Called every client tick: put commas in the game's own rows, which Jagex shows
+	 * without them. Archived rows get them when they're made.
+	 */
+	void addCommas()
+	{
+		Widget list = client.getWidget(InterfaceID.GeHistory.LIST);
+		if (list == null || list.isHidden())
+		{
+			commaTexts.clear();
+			return;
+		}
+		Widget[] kids = list.getDynamicChildren();
+		if (kids == null) return;
+		// Only the game's rows: archived ones (and the divider) come after them
+		int end = injected.isEmpty() ? kids.length : Math.min(kids.length, nativeChildCount);
+		for (int i = PRICE_IDX; i < end; i += WIDGETS_PER_ROW)
+		{
+			Widget w = kids[i];
+			if (w == null || w.getType() != WidgetType.TEXT) continue;
+			String text = w.getText();
+			if (text == null || text.isEmpty()) continue;
+			String[] seen = commaTexts.get(w);
+			if (seen != null && text.equals(seen[1])) continue;
+			String fixed = withCommas(text);
+			commaTexts.put(w, new String[]{text, fixed});
+			if (!fixed.equals(text)) w.setText(fixed);
+		}
+	}
+
+	/** Put the game's rows back as the game wrote them, when the plugin stops. */
+	void removeCommas()
+	{
+		for (Map.Entry<Widget, String[]> e : commaTexts.entrySet())
+		{
+			if (e.getValue()[1].equals(e.getKey().getText())) e.getKey().setText(e.getValue()[0]);
+		}
+		commaTexts.clear();
 	}
 
 	/** Copy a game widget's look onto one of ours, moved down by {@code dy}. Listeners are not copied. */

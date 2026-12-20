@@ -84,4 +84,25 @@ public class GeHistoryFilterTest
 		assertTrue(m("3rd age", pot, "3rd age platebody"));
 		assertFalse(m("3rd age", pot, "Prayer potion(4)"));
 	}
+
+	@Test
+	public void aFlipNumberFindsThatFlipsTrades()
+	{
+		// Flip 7: whips bought at 10:00, sold at 11:00
+		long buyAt = 36_000_000L, soldAt = 39_600_000L;
+		java.util.function.LongFunction<GeHistoryFilter.FlipWindow> flips =
+				id -> id == 7 ? new GeHistoryFilter.FlipWindow(4151, buyAt, soldAt) : null;
+		GeHistoryFilter f = GeHistoryFilter.parse("#7", flips);
+
+		assertTrue("its buy", f.matches(new GeHistoryEntry(true, 4151, 3, 4_500_000, 1_500_000, buyAt + 5_000), "Abyssal whip"));
+		assertTrue("its sale, collected a while later", f.matches(new GeHistoryEntry(false, 4151, 3, 4_700_000, 1_566_666, soldAt + 20 * 60_000), "Abyssal whip"));
+		assertFalse("a whip from the day before", f.matches(new GeHistoryEntry(true, 4151, 3, 4_500_000, 1_500_000, buyAt - 86_400_000), "Abyssal whip"));
+		assertFalse("another item at the same time", f.matches(new GeHistoryEntry(true, 560, 100, 18_000, 180, buyAt + 5_000), "Death rune"));
+		assertFalse("no time to go on", f.matches(new GeHistoryEntry(true, 4151, 3, 4_500_000, 1_500_000, 0), "Abyssal whip"));
+
+		assertFalse("a number with no flip shows nothing", GeHistoryFilter.parse("#8", flips)
+				.matches(new GeHistoryEntry(true, 4151, 3, 4_500_000, 1_500_000, buyAt + 5_000), "Abyssal whip"));
+		assertTrue("combines with the rest", GeHistoryFilter.parse("#7 >1m", flips)
+				.matches(new GeHistoryEntry(true, 4151, 3, 4_500_000, 1_500_000, buyAt + 5_000), "Abyssal whip"));
+	}
 }

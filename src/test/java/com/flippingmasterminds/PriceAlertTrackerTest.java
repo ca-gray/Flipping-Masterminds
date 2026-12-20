@@ -69,4 +69,29 @@ public class PriceAlertTrackerTest
 		assertTrue(PriceAlertTracker.parseAlerts("garbage|1,2", gson).isEmpty());
 		assertTrue(PriceAlertTracker.parseHistory("[{\"itemId\":1}]", gson).isEmpty());
 	}
+
+	@Test
+	public void spotsAnActiveDuplicateAlert()
+	{
+		PriceAlertTracker.PriceAlert a = new PriceAlertTracker.PriceAlert(4151, "Abyssal whip", 1_500_000,
+				PriceAlertTracker.Direction.BELOW, false, false, 0, 1000, Market.OSRS);
+		List<PriceAlertTracker.PriceAlert> alerts = Arrays.asList(a);
+		assertTrue(PriceAlertTracker.hasActiveDuplicate(alerts, 4151, 1_500_000, PriceAlertTracker.Direction.BELOW, Market.OSRS));
+		assertFalse(PriceAlertTracker.hasActiveDuplicate(alerts, 4151, 1_500_001, PriceAlertTracker.Direction.BELOW, Market.OSRS));
+		assertFalse(PriceAlertTracker.hasActiveDuplicate(alerts, 4151, 1_500_000, PriceAlertTracker.Direction.ABOVE, Market.OSRS));
+		assertFalse(PriceAlertTracker.hasActiveDuplicate(alerts, 4151, 1_500_000, PriceAlertTracker.Direction.BELOW, Market.HARDCORE));
+		assertFalse(PriceAlertTracker.hasActiveDuplicate(alerts, 560, 1_500_000, PriceAlertTracker.Direction.BELOW, Market.OSRS));
+		// A finished alert doesn't block setting it again
+		a.triggered = true;
+		assertFalse(PriceAlertTracker.hasActiveDuplicate(alerts, 4151, 1_500_000, PriceAlertTracker.Direction.BELOW, Market.OSRS));
+	}
+
+	@Test
+	public void onlyMarketsWithPricesCanHaveAlerts()
+	{
+		assertTrue(PriceAlertTracker.canWatch(Market.OSRS));
+		assertTrue(PriceAlertTracker.canWatch(Market.HARDCORE));
+		assertFalse(PriceAlertTracker.canWatch(Market.of("DEADMAN")));
+		assertFalse(PriceAlertTracker.canWatch(null));
+	}
 }
