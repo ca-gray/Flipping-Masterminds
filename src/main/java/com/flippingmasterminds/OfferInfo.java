@@ -1,7 +1,6 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.util.QuantityFormatter;
-
 import java.util.ArrayList;
 import java.util.List;
 

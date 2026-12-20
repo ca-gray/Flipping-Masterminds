@@ -25,10 +25,7 @@ class ProfitCurve extends JComponent
 		fromZero = start == 0;
 		totals = new long[profits.length + 1];
 		totals[0] = start;
-		for (int i = 0; i < profits.length; i++)
-		{
-			totals[i + 1] = totals[i] + profits[i];
-		}
+		for (int i = 0; i < profits.length; i++) totals[i + 1] = totals[i] + profits[i];
 		setAlignmentX(Component.LEFT_ALIGNMENT);
 		setPreferredSize(new Dimension(10, 36));
 		setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
@@ -46,9 +43,7 @@ class ProfitCurve extends JComponent
 		}
 		if (max == min) return;
 
-		Graphics2D g2 = (Graphics2D) g.create();
-		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		Graphics2D g2 = smooth(g);
 		int w = getWidth() - 4;
 		int h = getHeight() - 5;
 		double scale = h / (double) (max - min);

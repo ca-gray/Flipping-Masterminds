@@ -1,27 +1,22 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.*;
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.event.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
-import java.util.AbstractMap;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.awt.event.*;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.Executor;
-import java.util.function.Consumer;
-import java.util.function.IntFunction;
-import java.util.function.Supplier;
+import java.util.function.*;
+import com.flippingmasterminds.FlipTracker.Fee;
+import com.flippingmasterminds.FlipTracker.Flip;
+import com.flippingmasterminds.FlipTracker.LinkSource;
+import com.flippingmasterminds.FlipTracker.Lot;
+import com.flippingmasterminds.FlipTracker.Snapshot;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 /**
  * The Link window: buys in one column, sales in the next and other costs in the third, then
@@ -79,12 +74,12 @@ final class LinkWindow
 	private final JPanel buyList = list();
 	private final JPanel sellList = list();
 	private final JPanel feeList = list();
-	private final JLabel buyTotal = small("", Color.LIGHT_GRAY);
-	private final JLabel sellTotal = small("", Color.LIGHT_GRAY);
-	private final JLabel feeTotal = small("", Color.LIGHT_GRAY);
+	private final JLabel buyTotal = smallLabel("", Color.LIGHT_GRAY);
+	private final JLabel sellTotal = smallLabel("", Color.LIGHT_GRAY);
+	private final JLabel feeTotal = smallLabel("", Color.LIGHT_GRAY);
 	private final JLabel summary = new JLabel();
 	private final JLabel profitLabel = new JLabel();
-	private final JLabel status = small(" ", FEE_COLOR);
+	private final JLabel status = smallLabel(" ", FEE_COLOR);
 	private final JButton mergeButton = new JButton("Merge");
 	/** The profit as last worked out. */
 	private long profit;
@@ -129,7 +124,7 @@ final class LinkWindow
 		content.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-		JLabel intro = small("<html>Put together what went into a transformation and what came out of it, such as uncut gems "
+		JLabel intro = smallLabel("<html>Put together what went into a transformation and what came out of it, such as uncut gems "
 				+ "bought and the cut gems sold.<br>Set how many of each were used; the rest stays in Activity. Add any other "
 				+ "costs, such as a fee, in the third column. Merge makes them one flip.</html>", Color.LIGHT_GRAY);
 		content.add(intro, BorderLayout.NORTH);
@@ -174,7 +169,7 @@ final class LinkWindow
 
 	// ── Adding ───────────────────────────────────────────────────────────────
 
-	void addLot(FlipTracker.Lot lot, Market market)
+	void addLot(Lot lot, Market market)
 	{
 		add(Kind.LOT, lot.account, market, lot.id, lot.itemId);
 	}
@@ -184,7 +179,7 @@ final class LinkWindow
 		add(Kind.HOLD, hold.account, market, hold.itemId, hold.itemId);
 	}
 
-	void addSale(FlipTracker.Flip sale, Market market)
+	void addSale(Flip sale, Market market)
 	{
 		add(Kind.SALE, sale.account, market, sale.id, sale.itemId);
 	}
@@ -234,7 +229,7 @@ final class LinkWindow
 	}
 
 	/** Read an account's flips off the Swing thread, then carry on with them on it, unless closed by then. */
-	private void read(long fromAccount, Market fromMarket, Consumer<FlipTracker.Snapshot> then)
+	private void read(long fromAccount, Market fromMarket, Consumer<Snapshot> then)
 	{
 		ProfitPanel.offEdt(io.get(), () -> tracker.snapshot(fromMarket, fromAccount), s ->
 		{
@@ -297,7 +292,7 @@ final class LinkWindow
 		});
 	}
 
-	private void showAddList(boolean buy, Component under, FlipTracker.Snapshot s)
+	private void showAddList(boolean buy, Component under, Snapshot s)
 	{
 		long account = this.account;
 		List<Choice> choices = new ArrayList<>();
@@ -310,9 +305,9 @@ final class LinkWindow
 				choices.add(new Choice(Kind.HOLD, p.itemId, p.itemId, names.apply(p.itemId) + " · "
 						+ QuantityFormatter.formatNumber(p.quantity) + " · long-term"));
 			}
-			List<FlipTracker.Lot> lots = new ArrayList<>(s.lots);
-			lots.sort(Comparator.comparingLong((FlipTracker.Lot l) -> -l.time));
-			for (FlipTracker.Lot l : lots)
+			List<Lot> lots = new ArrayList<>(s.lots);
+			lots.sort(Comparator.comparingLong((Lot l) -> -l.time));
+			for (Lot l : lots)
 			{
 				if (l.account != account || l.hold || added(Kind.LOT, l.id)) continue;
 				choices.add(new Choice(Kind.LOT, l.id, l.itemId, names.apply(l.itemId) + " · "
@@ -321,7 +316,7 @@ final class LinkWindow
 		}
 		else
 		{
-			for (FlipTracker.Flip f : s.flips)
+			for (Flip f : s.flips)
 			{
 				if (f.account != account || f.matched() || added(Kind.SALE, f.id)) continue;
 				choices.add(new Choice(Kind.SALE, f.id, f.itemId, names.apply(f.itemId) + " · "
@@ -413,10 +408,10 @@ final class LinkWindow
 		});
 	}
 
-	private void refresh(FlipTracker.Snapshot s)
+	private void refresh(Snapshot s)
 	{
 		List<String> gone = new ArrayList<>();
-		for (List<Entry> column : java.util.Arrays.asList(buys, sells))
+		for (List<Entry> column : Arrays.asList(buys, sells))
 		{
 			column.removeIf(e ->
 			{
@@ -459,7 +454,7 @@ final class LinkWindow
 		list.removeAll();
 		if (entries.isEmpty())
 		{
-			JLabel empty = small("<html>" + hint + "</html>", Color.GRAY);
+			JLabel empty = smallLabel("<html>" + hint + "</html>", Color.GRAY);
 			empty.setAlignmentX(Component.LEFT_ALIGNMENT);
 			list.add(empty);
 		}
@@ -489,9 +484,7 @@ final class LinkWindow
 				BorderFactory.createEmptyBorder(8, 8, 8, 8)));
 		JPanel head = new JPanel(new BorderLayout(6, 0));
 		head.setOpaque(false);
-		JLabel name = new JLabel(title);
-		name.setFont(FontManager.getRunescapeBoldFont());
-		name.setForeground(color);
+		JLabel name = boldLabel(title, color);
 		head.add(name, BorderLayout.WEST);
 		head.add(total, BorderLayout.EAST);
 		col.add(head, BorderLayout.NORTH);
@@ -577,13 +570,6 @@ final class LinkWindow
 		}
 	}
 
-	private static JLabel small(String text, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(color);
-		return l;
-	}
 
 	private static JButton removeButton(Runnable action)
 	{
@@ -597,26 +583,7 @@ final class LinkWindow
 
 	private void onEdit(JTextField field)
 	{
-		field.getDocument().addDocumentListener(new DocumentListener()
-		{
-			@Override
-			public void insertUpdate(DocumentEvent e)
-			{
-				recompute();
-			}
-
-			@Override
-			public void removeUpdate(DocumentEvent e)
-			{
-				recompute();
-			}
-
-			@Override
-			public void changedUpdate(DocumentEvent e)
-			{
-				recompute();
-			}
-		});
+		onChange(field, this::recompute);
 	}
 
 	private static String age(long now, long time)
@@ -651,9 +618,9 @@ final class LinkWindow
 
 		final JTextField qty = new JTextField(5);
 		final JLabel name = new JLabel();
-		final JLabel info = small("", Color.GRAY);
+		final JLabel info = smallLabel("", Color.GRAY);
 		/** When it traded, or that it's a long-term hold, beside the name. */
-		final JLabel when = small("", Color.GRAY);
+		final JLabel when = smallLabel("", Color.GRAY);
 		final JPanel row = new JPanel(new BorderLayout(6, 0));
 
 		Entry(Kind kind, long id, int itemId)
@@ -698,13 +665,13 @@ final class LinkWindow
 		}
 
 		/** Read it from the ledger; false if it's no longer waiting. */
-		boolean load(FlipTracker.Snapshot s)
+		boolean load(Snapshot s)
 		{
 			layers.clear();
 			switch (kind)
 			{
 				case LOT:
-					for (FlipTracker.Lot l : s.lots)
+					for (Lot l : s.lots)
 					{
 						if (l.id != id || l.account != account || l.hold) continue;
 						max = l.quantity;
@@ -714,8 +681,8 @@ final class LinkWindow
 					}
 					return false;
 				case HOLD:
-					List<FlipTracker.Lot> held = new ArrayList<>();
-					for (FlipTracker.Lot l : s.lots)
+					List<Lot> held = new ArrayList<>();
+					for (Lot l : s.lots)
 					{
 						if (l.hold && l.itemId == itemId && l.account == account && l.quantity > 0) held.add(l);
 					}
@@ -723,7 +690,7 @@ final class LinkWindow
 					max = 0;
 					amount = 0;
 					time = 0;
-					for (FlipTracker.Lot l : held)
+					for (Lot l : held)
 					{
 						layers.add(new long[]{l.quantity, l.cost});
 						max += l.quantity;
@@ -732,7 +699,7 @@ final class LinkWindow
 					}
 					return max > 0;
 				default:
-					for (FlipTracker.Flip f : s.flips)
+					for (Flip f : s.flips)
 					{
 						if (f.id != id || f.account != account || f.matched()) continue;
 						max = f.quantity;
@@ -898,22 +865,16 @@ final class LinkWindow
 	{
 		recompute();
 		if (merging || !mergeButton.isEnabled() || account == null) return;
-		List<FlipTracker.LinkSource> sources = new ArrayList<>();
-		for (Entry e : buys)
-		{
-			sources.add(new FlipTracker.LinkSource(true, e.kind == Kind.HOLD, e.id, e.itemId, e.used()));
-		}
-		for (Entry e : sells)
-		{
-			sources.add(new FlipTracker.LinkSource(false, false, e.id, e.itemId, e.used()));
-		}
-		List<FlipTracker.Fee> costs = new ArrayList<>();
+		List<LinkSource> sources = new ArrayList<>();
+		for (Entry e : buys) sources.add(new LinkSource(true, e.kind == Kind.HOLD, e.id, e.itemId, e.used()));
+		for (Entry e : sells) sources.add(new LinkSource(false, false, e.id, e.itemId, e.used()));
+		List<Fee> costs = new ArrayList<>();
 		for (FeeRow f : fees)
 		{
 			long v = f.value();
 			if (v <= 0) continue;
 			String label = f.label.getText().trim();
-			costs.add(new FlipTracker.Fee(label.isEmpty() ? "Cost" : label, v));
+			costs.add(new Fee(label.isEmpty() ? "Cost" : label, v));
 		}
 		String name = name();
 		int answer = JOptionPane.showConfirmDialog(dialog, "<html><body style='width:300px'>Merge these into one flip, listed as <b>"
@@ -938,7 +899,7 @@ final class LinkWindow
 	}
 
 	/** Make the link off the Swing thread; close once it's made, or say why it wasn't. */
-	private void send(long from, Market fromMarket, List<FlipTracker.LinkSource> sources, List<FlipTracker.Fee> costs, String name)
+	private void send(long from, Market fromMarket, List<LinkSource> sources, List<Fee> costs, String name)
 	{
 		ProfitPanel.offEdt(io.get(), () -> tracker.link(from, fromMarket, sources, costs, name), id ->
 		{

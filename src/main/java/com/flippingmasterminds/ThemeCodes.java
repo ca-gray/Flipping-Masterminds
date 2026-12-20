@@ -2,8 +2,7 @@ package com.flippingmasterminds;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
+import java.security.*;
 import java.util.Locale;
 
 /**
@@ -70,10 +69,7 @@ final class ThemeCodes
 	private static byte[] hex(String s)
 	{
 		byte[] out = new byte[s.length() / 2];
-		for (int i = 0; i < out.length; i++)
-		{
-			out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
-		}
+		for (int i = 0; i < out.length; i++) out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
 		return out;
 	}
 }

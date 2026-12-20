@@ -1,14 +1,12 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
+import javax.swing.event.*;
 import java.awt.*;
 import java.awt.geom.Line2D;
 import java.awt.image.BufferedImage;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-
+import java.awt.event.*;
 import com.flippingmasterminds.ProfitWidgets.EvenLabel;
 import com.flippingmasterminds.ProfitWidgets.FitHeightPanel;
 
@@ -186,6 +184,91 @@ final class ProfitStyle
 	static GradientPaint goldFoil(int height)
 	{
 		return new GradientPaint(0, 0, ProfitTheme.GOLD_LIGHT, 0, height, ProfitTheme.GOLD_DEEP);
+	}
+
+	static final Cursor HAND = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR);
+
+	/** A copy of {@code g} drawing smooth shapes and the RuneScape fonts' crisp, unsmoothed text. */
+	static Graphics2D smooth(Graphics g)
+	{
+		Graphics2D g2 = (Graphics2D) g.create();
+		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		return g2;
+	}
+
+	/** A rounded card filled with its background colour and edged in {@code edge}. */
+	static JPanel roundCard(LayoutManager layout, Color edge, int arc)
+	{
+		JPanel card = new JPanel(layout)
+		{
+			@Override
+			protected void paintComponent(Graphics g)
+			{
+				Graphics2D g2 = smooth(g);
+				g2.setColor(getBackground());
+				g2.fillRoundRect(0, 0, getWidth(), getHeight(), arc, arc);
+				g2.setColor(edge);
+				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
+				g2.dispose();
+			}
+		};
+		card.setOpaque(false);
+		return card;
+	}
+
+	/** A text box that says "Search items" in grey while it's empty. */
+	static JTextField searchBox()
+	{
+		return new JTextField()
+		{
+			@Override
+			protected void paintComponent(Graphics g)
+			{
+				super.paintComponent(g);
+				if (!getText().isEmpty()) return;
+				Graphics2D g2 = (Graphics2D) g.create();
+				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+				g2.setColor(Color.GRAY);
+				g2.setFont(getFont());
+				Insets in = getInsets();
+				g2.drawString("Search items", in.left + 2,
+						(getHeight() + g2.getFontMetrics().getAscent() - g2.getFontMetrics().getDescent()) / 2);
+				g2.dispose();
+			}
+		};
+	}
+
+	/** Runs {@code onChange} whenever the field's text changes. */
+	static void onChange(JTextField field, Runnable onChange)
+	{
+		field.getDocument().addDocumentListener(new DocumentListener()
+		{
+			public void insertUpdate(DocumentEvent e)  { onChange.run(); }
+			public void removeUpdate(DocumentEvent e)  { onChange.run(); }
+			public void changedUpdate(DocumentEvent e) { onChange.run(); }
+		});
+	}
+
+	/** A scroll pane with no border, no sideways scrolling and the tabs' thin scroll bar. */
+	static JScrollPane slimScroll(JScrollPane scroll)
+	{
+		scroll.setBorder(null);
+		scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		JScrollBar vsb = scroll.getVerticalScrollBar();
+		vsb.setPreferredSize(new Dimension(8, 0));
+		vsb.setUnitIncrement(16);
+		return scroll;
+	}
+
+	/** A button that draws only its icon or text, with the hand cursor. */
+	static void flat(AbstractButton button)
+	{
+		button.setFocusPainted(false);
+		button.setContentAreaFilled(false);
+		button.setBorderPainted(false);
+		button.setOpaque(false);
+		button.setCursor(HAND);
 	}
 
 	static JLabel smallLabel(String text, Color color)

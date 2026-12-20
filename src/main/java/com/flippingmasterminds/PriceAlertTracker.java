@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.config.ConfigManager;
-
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -182,10 +181,7 @@ public class PriceAlertTracker
 					alert.itemId, alert.itemName, alert.targetPrice,
 					alert.direction, alert.createdAt, completedAt, trigPrice, outcome, alert.market()));
 
-			while (history.size() > MAX_HISTORY_ENTRIES)
-			{
-				history.remove(history.size() - 1);
-			}
+			while (history.size() > MAX_HISTORY_ENTRIES) history.remove(history.size() - 1);
 			saveHistory();
 		}
 	}

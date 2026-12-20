@@ -1,43 +1,22 @@
 package com.flippingmasterminds;
 
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.Client;
-import net.runelite.api.GameState;
-import net.runelite.api.Point;
-import net.runelite.api.ScriptID;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.SpriteID;
-import net.runelite.api.widgets.JavaScriptCallback;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetPositionMode;
-import net.runelite.api.widgets.WidgetSizeMode;
-import net.runelite.api.widgets.WidgetTextAlignment;
-import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.*;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.chatbox.ChatboxPanelManager;
-import net.runelite.client.game.chatbox.ChatboxTextInput;
-import net.runelite.client.ui.overlay.tooltip.Tooltip;
-import net.runelite.client.ui.overlay.tooltip.TooltipManager;
-import net.runelite.client.util.QuantityFormatter;
-import net.runelite.client.util.Text;
-
+import net.runelite.client.game.chatbox.*;
+import net.runelite.client.ui.overlay.tooltip.*;
+import net.runelite.client.util.*;
 import java.awt.Rectangle;
-import java.time.Instant;
-import java.time.ZoneId;
+import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.Map;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.function.*;
+import java.util.regex.*;
 
 /**
  * Extends the in-game GE history list (interface 383) with locally archived
@@ -119,9 +98,9 @@ class GeHistoryExtender
 	}
 
 	/** Finds a flip by its number in the Profit tab, for searches such as "#123". */
-	private java.util.function.LongFunction<GeHistoryFilter.FlipWindow> flipLookup = id -> null;
+	private LongFunction<GeHistoryFilter.FlipWindow> flipLookup = id -> null;
 
-	void setFlipLookup(java.util.function.LongFunction<GeHistoryFilter.FlipWindow> flipLookup)
+	void setFlipLookup(LongFunction<GeHistoryFilter.FlipWindow> flipLookup)
 	{
 		this.flipLookup = flipLookup;
 	}
@@ -210,10 +189,7 @@ class GeHistoryExtender
 				filterDueAt = 0;
 				applyFilter(list, true);
 			}
-			if (!labels.isEmpty() && now - lastLabelUpdate >= LABEL_REFRESH_MS)
-			{
-				updateLabels();
-			}
+			if (!labels.isEmpty() && now - lastLabelUpdate >= LABEL_REFRESH_MS) updateLabels();
 			return;
 		}
 
@@ -262,10 +238,7 @@ class GeHistoryExtender
 		if (historyListener != null)
 		{
 			List<GeHistoryEntry> whole = new ArrayList<>(nativeRows.size() + archive.size());
-			for (int r = 0; r < nativeRows.size(); r++)
-			{
-				whole.add(nativeRows.get(r).withTime(sync.nativeTimes[r]));
-			}
+			for (int r = 0; r < nativeRows.size(); r++) whole.add(nativeRows.get(r).withTime(sync.nativeTimes[r]));
 			whole.addAll(archive);
 			historyListener.accept(whole);
 		}
@@ -486,10 +459,7 @@ class GeHistoryExtender
 		Widget root = client.getWidget(InterfaceID.GeHistory.UNIVERSE);
 		int topY = (root != null ? root : parent).getCanvasLocation().getY();
 		Widget found = findText(parent, "history", 4, topY);
-		if (found == null && root != null && parent != root)
-		{
-			found = findText(root, "history", 4, topY);
-		}
+		if (found == null && root != null && parent != root) found = findText(root, "history", 4, topY);
 		if (found != null)
 		{
 			titleWidget = found;
@@ -507,14 +477,10 @@ class GeHistoryExtender
 		{
 			return w;
 		}
-		for (Widget[] kids : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
+		for (Widget k : Widgets.children(w))
 		{
-			if (kids == null) continue;
-			for (Widget k : kids)
-			{
-				Widget hit = findText(k, needle, depth - 1, topY);
-				if (hit != null) return hit;
-			}
+			Widget hit = findText(k, needle, depth - 1, topY);
+			if (hit != null) return hit;
 		}
 		return null;
 	}
@@ -530,10 +496,7 @@ class GeHistoryExtender
 			titleWidget.setText(!filtering ? titleOriginal
 					: "Showing " + what + (filter != null ? ": " + Text.escapeJagex(q) : "") + " (" + shown + ")");
 		}
-		else if (searchText != null)
-		{
-			searchText.setText(!filtering ? "" : shown + " " + what);
-		}
+		else if (searchText != null) searchText.setText(!filtering ? "" : shown + " " + what);
 	}
 
 	// ── Buy / Sell filter buttons ────────────────────────────────────────────
@@ -648,10 +611,7 @@ class GeHistoryExtender
 	private void closeSearchInput()
 	{
 		if (searchInput == null) return;
-		if (chatboxPanelManager.getCurrentInput() == searchInput)
-		{
-			chatboxPanelManager.close();
-		}
+		if (chatboxPanelManager.getCurrentInput() == searchInput) chatboxPanelManager.close();
 		searchInput = null;
 	}
 
@@ -738,10 +698,7 @@ class GeHistoryExtender
 		client.runScript(ScriptID.UPDATE_SCROLLBAR,
 				InterfaceID.GeHistory.SCROLLBAR, InterfaceID.GeHistory.LIST, list.getScrollY());
 
-		if (searchButton != null)
-		{
-			searchButton.setAction(1, filter == null ? null : "Clear search");
-		}
+		if (searchButton != null) searchButton.setAction(1, filter == null ? null : "Clear search");
 		updateSideButtons();
 		showSearchStatus(filter, shown);
 	}
@@ -788,10 +745,7 @@ class GeHistoryExtender
 		sb.append("</br>").append(e.buy ? "Bought " : "Sold ")
 				.append(QuantityFormatter.formatNumber(e.quantity)).append(" x ")
 				.append(QuantityFormatter.formatNumber(e.each)).append(" ea");
-		if (e.quantity > 1)
-		{
-			sb.append(" = ").append(QuantityFormatter.formatNumber(e.total));
-		}
+		if (e.quantity > 1) sb.append(" = ").append(QuantityFormatter.formatNumber(e.total));
 
 		sb.append("</br><col=").append(DIM).append(">")
 				.append(e.timestamp > 0
@@ -959,20 +913,14 @@ class GeHistoryExtender
 		for (Label l : labels)
 		{
 			String text = l.base;
-			if (show && l.time > 0)
-			{
-				text += "<br><col=" + AGE_COLOR + ">" + formatAge(lastLabelUpdate - l.time) + "</col>";
-			}
+			if (show && l.time > 0) text += "<br><col=" + AGE_COLOR + ">" + formatAge(lastLabelUpdate - l.time) + "</col>";
 			if (!text.equals(l.widget.getText())) l.widget.setText(text);
 		}
 	}
 
 	private void restoreLabels()
 	{
-		for (Label l : labels)
-		{
-			l.widget.setText(l.base);
-		}
+		for (Label l : labels) l.widget.setText(l.base);
 		labels.clear();
 	}
 
@@ -1016,10 +964,7 @@ class GeHistoryExtender
 
 	private void hideInjected(Widget list)
 	{
-		for (Widget w : injected)
-		{
-			w.setHidden(true);
-		}
+		for (Widget w : injected) w.setHidden(true);
 		removeOurs(list, injected);
 		injected.clear();
 		list.setScrollHeight(nativeScrollHeight);
@@ -1171,10 +1116,7 @@ class GeHistoryExtender
 							text = entry.buy ? text.replace("Sold", "Bought") : text.replace("Bought", "Sold");
 						}
 					}
-					else if (j == PRICE_IDX)
-					{
-						text = rewritePrices(text, entry, bracketLine);
-					}
+					else if (j == PRICE_IDX) text = rewritePrices(text, entry, bracketLine);
 					else if (!templateName.isEmpty() && text.contains(templateName))
 					{
 						text = rewriteName(text, templateName, newName, entry.quantity);
@@ -1199,10 +1141,7 @@ class GeHistoryExtender
 	/** Vertical distance between rows: the gap between the first two, or one row's height. */
 	private static int rowPitch(Widget[] kids, int rows)
 	{
-		if (rows >= 2)
-		{
-			return kids[WIDGETS_PER_ROW].getOriginalY() - kids[0].getOriginalY();
-		}
+		if (rows >= 2) return kids[WIDGETS_PER_ROW].getOriginalY() - kids[0].getOriginalY();
 		int top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
 		for (int j = 0; j < WIDGETS_PER_ROW; j++)
 		{

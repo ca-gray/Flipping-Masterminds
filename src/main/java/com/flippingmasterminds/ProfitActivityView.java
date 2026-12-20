@@ -2,25 +2,22 @@ package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.awt.event.*;
+import java.time.*;
+import java.util.*;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
 import com.flippingmasterminds.ProfitCardParts.BadgedIcon;
 import com.flippingmasterminds.ProfitCardParts.Chevron;
 import com.flippingmasterminds.ProfitCardParts.Details;
 import com.flippingmasterminds.ProfitCardParts.Row;
 import com.flippingmasterminds.ProfitCardParts.Tag;
 import com.flippingmasterminds.ProfitPanel.Sort;
+import com.flippingmasterminds.FlipTracker.Flip;
+import com.flippingmasterminds.FlipTracker.Lot;
+import com.flippingmasterminds.FlipTracker.Position;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -43,7 +40,7 @@ final class ProfitActivityView
 	{
 		if (s.otherAccounts) return;
 		int waiting = 0;
-		for (FlipTracker.Flip f : s.flips)
+		for (Flip f : s.flips)
 		{
 			if (!f.matched() && !f.historyChecked) waiting++;
 		}
@@ -69,9 +66,7 @@ final class ProfitActivityView
 
 	private void addNotice(String heading, String body, Color accent)
 	{
-		JLabel label = new JLabel("<html><b>" + heading + "</b><br>" + body + "</html>");
-		label.setFont(FontManager.getRunescapeSmallFont());
-		label.setForeground(Color.LIGHT_GRAY);
+		JLabel label = smallLabel("<html><b>" + heading + "</b><br>" + body + "</html>", Color.LIGHT_GRAY);
 		// The width the text wraps at comes from the row, so it mustn't ask for more itself
 		label.setMinimumSize(new Dimension(0, 0));
 		label.setPreferredSize(new Dimension(10, 46));
@@ -86,10 +81,10 @@ final class ProfitActivityView
 	/** A buy or a sale in Activity, waiting for its match. */
 	private static final class Waiting
 	{
-		final FlipTracker.Lot buy;
-		final FlipTracker.Flip sale;
+		final Lot buy;
+		final Flip sale;
 
-		Waiting(FlipTracker.Lot buy, FlipTracker.Flip sale)
+		Waiting(Lot buy, Flip sale)
 		{
 			this.buy = buy;
 			this.sale = sale;
@@ -114,8 +109,8 @@ final class ProfitActivityView
 	 *
 	 * @param allPositions every position, for the long-term cards' "Back to flipping"
 	 */
-	void addActivityRows(List<FlipTracker.Position> holds, List<FlipTracker.Lot> buys,
-						 List<FlipTracker.Flip> sells, List<FlipTracker.Position> allPositions)
+	void addActivityRows(List<Position> holds, List<Lot> buys,
+						 List<Flip> sells, List<Position> allPositions)
 	{
 		if (holds.isEmpty() && buys.isEmpty() && sells.isEmpty())
 		{
@@ -129,10 +124,10 @@ final class ProfitActivityView
 			addLongTermHeader(holds);
 			if (!panel.longTermCollapsed)
 			{
-				List<FlipTracker.Position> sorted = new ArrayList<>(holds);
+				List<Position> sorted = new ArrayList<>(holds);
 				// Biggest first, as Holding listed them
-				sorted.sort(Comparator.comparingLong((FlipTracker.Position p) -> -p.cost));
-				for (FlipTracker.Position p : sorted)
+				sorted.sort(Comparator.comparingLong((Position p) -> -p.cost));
+				for (Position p : sorted)
 				{
 					panel.listPanel.add(makeHoldingRow(p, heldOf(allPositions, p.account, p.itemId)));
 					panel.listPanel.add(Box.createVerticalStrut(4));
@@ -141,8 +136,8 @@ final class ProfitActivityView
 		}
 
 		List<Waiting> waiting = new ArrayList<>();
-		for (FlipTracker.Lot l : buys) waiting.add(new Waiting(l, null));
-		for (FlipTracker.Flip f : sells) waiting.add(new Waiting(null, f));
+		for (Lot l : buys) waiting.add(new Waiting(l, null));
+		for (Flip f : sells) waiting.add(new Waiting(null, f));
 		if (waiting.isEmpty()) return;
 		switch (panel.activitySort)
 		{
@@ -159,10 +154,7 @@ final class ProfitActivityView
 		}
 
 		boolean byDay = panel.activitySort != Sort.VALUE;
-		if (!byDay)
-		{
-			panel.addHeader(smallLabel("Waiting for a match", Color.LIGHT_GRAY), new JLabel());
-		}
+		if (!byDay) panel.addHeader(smallLabel("Waiting for a match", Color.LIGHT_GRAY), new JLabel());
 		ZoneId zone = ZoneId.systemDefault();
 		LocalDate today = LocalDate.now(zone);
 		LocalDate day = null;
@@ -193,11 +185,11 @@ final class ProfitActivityView
 	}
 
 	/** "▾ Long-term holds (3)", with what they'd make if sold now; clicking it folds them away. */
-	private void addLongTermHeader(List<FlipTracker.Position> holds)
+	private void addLongTermHeader(List<Position> holds)
 	{
 		long ifSold = 0;
 		boolean anyPriced = false;
-		for (FlipTracker.Position p : holds)
+		for (Position p : holds)
 		{
 			if (panel.sellPrice(p.itemId) <= 0) continue;
 			ifSold += unrealised(p);
@@ -211,7 +203,7 @@ final class ProfitActivityView
 		wrap.add(left, BorderLayout.WEST);
 		wrap.add(right, BorderLayout.EAST);
 		wrap.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
-		wrap.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		wrap.setCursor(HAND);
 		wrap.setToolTipText(panel.longTermCollapsed ? "Show your long-term holds" : "Hide your long-term holds");
 		wrap.addMouseListener(new MouseAdapter()
 		{
@@ -279,7 +271,7 @@ final class ProfitActivityView
 	}
 
 	/** One offer's unsold stock: how many it bought at what price, and when. */
-	private JPanel makeBuyRow(FlipTracker.Lot lot)
+	private JPanel makeBuyRow(Lot lot)
 	{
 		String key = "b" + lot.account + ":" + lot.id;
 		String itemName = panel.nameOf(lot.itemId);
@@ -311,7 +303,7 @@ final class ProfitActivityView
 	}
 
 	/** A sale with no buy found for it yet: how many it sold at what price, and when. */
-	private JPanel makeSellRow(FlipTracker.Flip sale)
+	private JPanel makeSellRow(Flip sale)
 	{
 		String key = "s" + sale.account + ":" + sale.id;
 		String itemName = panel.nameOf(sale.itemId);
@@ -338,9 +330,9 @@ final class ProfitActivityView
 				false, key, details.panel);
 	}
 
-	private static int heldOf(List<FlipTracker.Position> positions, long account, int itemId)
+	private static int heldOf(List<Position> positions, long account, int itemId)
 	{
-		for (FlipTracker.Position p : positions)
+		for (Position p : positions)
 		{
 			if (p.hold && p.account == account && p.itemId == itemId) return p.quantity;
 		}
@@ -351,14 +343,14 @@ final class ProfitActivityView
 	 * What a long-term hold would make if sold at the latest price, after tax; 0 with no price.
 	 * Flipping stock is always 0: its profit or loss is only counted once it sells.
 	 */
-	private long unrealised(FlipTracker.Position p)
+	private long unrealised(Position p)
 	{
 		if (!p.hold) return 0;
 		long each = panel.sellPrice(p.itemId);
 		return each > 0 ? (each - GeTax.perItem(p.itemId, each)) * p.quantity - p.cost : 0;
 	}
 
-	private JPanel makeHoldingRow(FlipTracker.Position p, int heldOfItem)
+	private JPanel makeHoldingRow(Position p, int heldOfItem)
 	{
 		String key = "h" + p.account + ":" + p.itemId + ":" + p.hold;
 		String itemName = panel.nameOf(p.itemId);

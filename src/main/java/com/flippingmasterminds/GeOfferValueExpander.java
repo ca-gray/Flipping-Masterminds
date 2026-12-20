@@ -1,17 +1,10 @@
 package com.flippingmasterminds;
 
-import net.runelite.api.Client;
-import net.runelite.api.GrandExchangeOffer;
-import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetType;
-import net.runelite.client.util.QuantityFormatter;
-import net.runelite.client.util.Text;
-
-import java.util.IdentityHashMap;
-import java.util.Locale;
-import java.util.Map;
+import net.runelite.api.widgets.*;
+import net.runelite.client.util.*;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -80,10 +73,7 @@ class GeOfferValueExpander
 	/** Put back the game's own text, e.g. when the option is turned off. */
 	void restore()
 	{
-		for (Map.Entry<Widget, String> e : originals.entrySet())
-		{
-			e.getKey().setText(e.getValue());
-		}
+		for (Map.Entry<Widget, String> e : originals.entrySet()) e.getKey().setText(e.getValue());
 		originals.clear();
 	}
 
@@ -106,14 +96,7 @@ class GeOfferValueExpander
 			}
 		}
 
-		for (Widget[] kids : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
-		{
-			if (kids == null) continue;
-			for (Widget k : kids)
-			{
-				expandIn(k, offer, depth - 1);
-			}
-		}
+		for (Widget k : Widgets.children(w)) expandIn(k, offer, depth - 1);
 	}
 
 	private static long[] coinsCandidates(GrandExchangeOffer o)

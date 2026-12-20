@@ -1,9 +1,7 @@
 package com.flippingmasterminds;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 
 /**
  * The name a linked flip is listed under. A breakdown (one item bought, several sold, such as an
@@ -29,8 +27,8 @@ final class LinkName
 	 */
 	static String of(List<String> bought, List<Map.Entry<String, Long>> sold)
 	{
-		java.util.Set<String> in = new java.util.LinkedHashSet<>(bought);
-		java.util.Set<String> out = new java.util.LinkedHashSet<>();
+		Set<String> in = new LinkedHashSet<>(bought);
+		Set<String> out = new LinkedHashSet<>();
 		for (Map.Entry<String, Long> e : sold) out.add(e.getKey());
 		if (in.size() == 1 && out.size() > 1) return in.iterator().next();
 		return of(sold);
@@ -43,10 +41,7 @@ final class LinkName
 	{
 		// Each item once, with what it sold for in all
 		Map<String, Long> byName = new LinkedHashMap<>();
-		for (Map.Entry<String, Long> e : sold)
-		{
-			byName.merge(e.getKey(), e.getValue(), Long::sum);
-		}
+		for (Map.Entry<String, Long> e : sold) byName.merge(e.getKey(), e.getValue(), Long::sum);
 		if (byName.isEmpty()) return "Linked flip";
 		List<String> names = new ArrayList<>(byName.keySet());
 		if (names.size() == 1) return names.get(0);
@@ -70,7 +65,7 @@ final class LinkName
 			while (i < common && i < words.length && words[i].equalsIgnoreCase(first[i])) i++;
 			common = i;
 		}
-		if (common >= 2) return String.join(" ", java.util.Arrays.copyOf(first, common));
+		if (common >= 2) return String.join(" ", Arrays.copyOf(first, common));
 
 		String biggest = names.get(0);
 		for (String n : names)
@@ -84,10 +79,7 @@ final class LinkName
 	static String base(String name)
 	{
 		String s = name.trim();
-		while (s.endsWith(")") && s.lastIndexOf('(') > 0)
-		{
-			s = s.substring(0, s.lastIndexOf('(')).trim();
-		}
+		while (s.endsWith(")") && s.lastIndexOf('(') > 0) s = s.substring(0, s.lastIndexOf('(')).trim();
 		return s;
 	}
 }

@@ -3,30 +3,16 @@ package com.flippingmasterminds;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
+import javax.swing.Timer;
 import java.awt.*;
-import java.awt.event.HierarchyEvent;
+import java.awt.event.*;
 import java.awt.image.BufferedImage;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.time.*;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-
+import java.util.concurrent.*;
+import java.util.function.*;
 import com.flippingmasterminds.ProfitCardParts.Chevron;
 import com.flippingmasterminds.ProfitCardParts.FigureRow;
 import com.flippingmasterminds.ProfitCardParts.NameLine;
@@ -36,6 +22,18 @@ import com.flippingmasterminds.ProfitCardParts.Tag;
 import com.flippingmasterminds.ProfitWidgets.FitHeightPanel;
 import com.flippingmasterminds.ProfitWidgets.FitWidthPanel;
 import com.flippingmasterminds.ProfitWidgets.ViewButton;
+import java.awt.geom.Ellipse2D;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import net.runelite.client.util.AsyncBufferedImage;
+import com.flippingmasterminds.FlipTracker.AccountInfo;
+import com.flippingmasterminds.FlipTracker.Flip;
+import com.flippingmasterminds.FlipTracker.Lot;
+import com.flippingmasterminds.FlipTracker.Position;
+import com.flippingmasterminds.FlipTracker.Removed;
+import com.flippingmasterminds.FlipTracker.Snapshot;
+import com.flippingmasterminds.Ranks.Play;
+import com.flippingmasterminds.Ranks.Total;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -126,7 +124,7 @@ public class ProfitPanel extends JPanel
 	/** The account logged in when the tracker was last read, or -1 for none: kept so the Swing thread needn't ask. */
 	long currentAccount = -1;
 	/** Cards whose action was sent and whose change isn't read back yet: their buttons are off till then. */
-	private final Set<String> pendingCards = new java.util.HashSet<>();
+	private final Set<String> pendingCards = new HashSet<>();
 	/** Edits asked for or running; the pending cards are let go by the first read started with none. */
 	private int editsRunning;
 	Period period = Period.SESSION;
@@ -158,10 +156,10 @@ public class ProfitPanel extends JPanel
 	private boolean showRanks = true;
 	/** Per flip, Win rate, In stock and Long-term if sold are hidden behind the eye. */
 	boolean statsHidden;
-	java.util.function.Consumer<Boolean> saveStatsHidden = h -> {};
+	Consumer<Boolean> saveStatsHidden = h -> {};
 	/** Activity's long-term holds section is folded away. */
 	boolean longTermCollapsed;
-	java.util.function.Consumer<Boolean> saveLongTermCollapsed = c -> {};
+	Consumer<Boolean> saveLongTermCollapsed = c -> {};
 	private View view = View.DESK;
 	/** Only the flips of this horizon are listed; null for all of them. */
 	DeskStats.Horizon horizonFilter;
@@ -170,7 +168,7 @@ public class ProfitPanel extends JPanel
 	Sort itemSort = Sort.PROFIT;
 	/** The Flips view adds its flips up per item instead of listing them one by one. */
 	boolean byItem;
-	private java.util.function.Consumer<Boolean> saveByItem = b -> {};
+	private Consumer<Boolean> saveByItem = b -> {};
 	/** Only the flips of this By item card are listed, by its {@link ProfitFlipsView#itemKey}; null for every item. */
 	String flipItemFilter;
 	/**
@@ -210,11 +208,11 @@ public class ProfitPanel extends JPanel
 
 	final ConcurrentMap<Integer, ImageIcon> imageCache;
 	/** Cards opened to show their details, kept open across rebuilds. */
-	private final Set<String> openRows = new java.util.HashSet<>();
+	private final Set<String> openRows = new HashSet<>();
 	/** The theme chosen in the settings, and the one shown: the default while the chosen one is locked. */
 	private ProfitTheme chosenTheme = ProfitTheme.DEFAULT;
 	/** The special themes whose codes have been typed in the settings. */
-	private Set<ProfitTheme> codeUnlocked = java.util.EnumSet.noneOf(ProfitTheme.class);
+	private Set<ProfitTheme> codeUnlocked = EnumSet.noneOf(ProfitTheme.class);
 	/**
 	 * Moves Snowfall's snow, or Kingpin's falling coins; runs only while the tab is on screen
 	 * showing one of them. Snow falls in the glow only; the coins fall down the whole tab.
@@ -351,23 +349,7 @@ public class ProfitPanel extends JPanel
 			flipPage = 0;
 			rebuild();
 		});
-		searchField = new JTextField()
-		{
-			@Override
-			protected void paintComponent(Graphics g)
-			{
-				super.paintComponent(g);
-				if (!getText().isEmpty()) return;
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-				g2.setColor(Color.GRAY);
-				g2.setFont(getFont());
-				Insets in = getInsets();
-				g2.drawString("Search items", in.left + 2,
-						(getHeight() + g2.getFontMetrics().getAscent() - g2.getFontMetrics().getDescent()) / 2);
-				g2.dispose();
-			}
-		};
+		searchField = searchBox();
 		searchField.setToolTipText("Find items by name in the list below");
 		// Waits for a pause in typing, so the list isn't rebuilt on every key
 		Timer searchDebounce = new Timer(250, e ->
@@ -379,26 +361,7 @@ public class ProfitPanel extends JPanel
 			rebuild();
 		});
 		searchDebounce.setRepeats(false);
-		searchField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener()
-		{
-			@Override
-			public void insertUpdate(javax.swing.event.DocumentEvent e)
-			{
-				searchDebounce.restart();
-			}
-
-			@Override
-			public void removeUpdate(javax.swing.event.DocumentEvent e)
-			{
-				searchDebounce.restart();
-			}
-
-			@Override
-			public void changedUpdate(javax.swing.event.DocumentEvent e)
-			{
-				searchDebounce.restart();
-			}
-		});
+		onChange(searchField, searchDebounce::restart);
 		searchRow = new JPanel(new BorderLayout());
 		searchRow.setOpaque(false);
 		searchRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -447,11 +410,7 @@ public class ProfitPanel extends JPanel
 		scroll.getViewport().setOpaque(false);
 		// Repaints rather than copies when scrolling, as the background behind the list is drawn by the tab
 		scroll.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
-		scroll.setBorder(null);
-		scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-		JScrollBar vsb = scroll.getVerticalScrollBar();
-		vsb.setPreferredSize(new Dimension(8, 0));
-		vsb.setUnitIncrement(16);
+		slimScroll(scroll);
 		add(scroll, BorderLayout.CENTER);
 		add(buildUndoBar(), BorderLayout.SOUTH);
 
@@ -572,15 +531,15 @@ public class ProfitPanel extends JPanel
 		final Market market;
 		/** The account it was read for: as {@link #viewAccount}. */
 		final Long account;
-		final List<FlipTracker.AccountInfo> accounts;
-		final FlipTracker.Snapshot view;
+		final List<AccountInfo> accounts;
+		final Snapshot view;
 		/** Every account's flips together, for the ranks. */
-		final FlipTracker.Snapshot ranks;
+		final Snapshot ranks;
 		/** The account logged in then, or -1 for none. */
 		final long current;
 
-		Loaded(FlipTracker tracker, Market market, Long account, List<FlipTracker.AccountInfo> accounts,
-			   FlipTracker.Snapshot view, FlipTracker.Snapshot ranks, long current)
+		Loaded(FlipTracker tracker, Market market, Long account, List<AccountInfo> accounts,
+			   Snapshot view, Snapshot ranks, long current)
 		{
 			this.tracker = tracker;
 			this.market = market;
@@ -594,18 +553,18 @@ public class ProfitPanel extends JPanel
 		/** Nothing: no tracker to read. */
 		static Loaded empty(Market market, Long account)
 		{
-			return new Loaded(null, market, account, Collections.emptyList(), new FlipTracker.Snapshot(),
-					new FlipTracker.Snapshot(), -1);
+			return new Loaded(null, market, account, Collections.emptyList(), new Snapshot(),
+					new Snapshot(), -1);
 		}
 
 		/** All of it from the tracker: walks the data folder and reads other accounts' files. */
 		static Loaded read(FlipTracker t, Market market, Long account)
 		{
 			long current = t.currentAccount();
-			List<FlipTracker.AccountInfo> accounts = t.accounts(market);
+			List<AccountInfo> accounts = t.accounts(market);
 			boolean all = account != null && account == FlipTracker.ALL_ACCOUNTS;
-			FlipTracker.Snapshot view = account == null ? t.snapshot(market) : t.snapshot(market, account);
-			FlipTracker.Snapshot ranks = all ? view : t.snapshot(market, FlipTracker.ALL_ACCOUNTS);
+			Snapshot view = account == null ? t.snapshot(market) : t.snapshot(market, account);
+			Snapshot ranks = all ? view : t.snapshot(market, FlipTracker.ALL_ACCOUNTS);
 			return new Loaded(t, market, account, accounts, view, ranks, current);
 		}
 	}
@@ -656,7 +615,7 @@ public class ProfitPanel extends JPanel
 	public void setCodeUnlocked(Set<ProfitTheme> unlocked)
 	{
 		if (codeUnlocked.equals(unlocked)) return;
-		codeUnlocked = java.util.EnumSet.noneOf(ProfitTheme.class);
+		codeUnlocked = EnumSet.noneOf(ProfitTheme.class);
 		codeUnlocked.addAll(unlocked);
 		rebuild();
 		repaint();
@@ -782,7 +741,7 @@ public class ProfitPanel extends JPanel
 			x = ((x % w) + w) % w;
 			double fade = Math.max(0, Math.min(1, 1 - y / h));
 			g2.setColor(new Color(255, 255, 255, (int) Math.round((110 + 120 * c) * fade)));
-			g2.fill(new java.awt.geom.Ellipse2D.Double(x - size / 2, y - size / 2, size, size));
+			g2.fill(new Ellipse2D.Double(x - size / 2, y - size / 2, size, size));
 		}
 	}
 
@@ -917,8 +876,8 @@ public class ProfitPanel extends JPanel
 	{
 		if (coinIconsAsked || itemManager == null) return;
 		coinIconsAsked = true;
-		net.runelite.client.util.AsyncBufferedImage coin = itemManager.getImage(COINS, 1, false);
-		net.runelite.client.util.AsyncBufferedImage token = itemManager.getImage(PLATINUM_TOKEN, 1, false);
+		AsyncBufferedImage coin = itemManager.getImage(COINS, 1, false);
+		AsyncBufferedImage token = itemManager.getImage(PLATINUM_TOKEN, 1, false);
 		coin.onLoaded(() -> coinIcon = trimmed(coin));
 		token.onLoaded(() -> tokenIcon = trimmed(token));
 	}
@@ -973,7 +932,7 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Use the GE's own Buy or Sell icon on Activity's cards in place of the word. */
-	public void setSideIcon(boolean buy, java.awt.image.BufferedImage sprite)
+	public void setSideIcon(boolean buy, BufferedImage sprite)
 	{
 		if (sprite == null) return;
 		// Small enough already: drawn as it is, so it stays sharp
@@ -990,7 +949,7 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Whether Flips starts added up By item, and where to save it when By item or By flip is clicked. */
-	public void setByItem(boolean on, java.util.function.Consumer<Boolean> save)
+	public void setByItem(boolean on, Consumer<Boolean> save)
 	{
 		saveByItem = save;
 		if (byItem == on) return;
@@ -1001,7 +960,7 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Whether Activity's long-term holds start folded away, and where to save it when they're folded. */
-	public void setLongTermCollapsed(boolean collapsed, java.util.function.Consumer<Boolean> save)
+	public void setLongTermCollapsed(boolean collapsed, Consumer<Boolean> save)
 	{
 		saveLongTermCollapsed = save;
 		if (longTermCollapsed == collapsed) return;
@@ -1010,7 +969,7 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Whether the stats under the summary start hidden, and where to save it when the eye is clicked. */
-	public void setStatsHidden(boolean hidden, java.util.function.Consumer<Boolean> save)
+	public void setStatsHidden(boolean hidden, Consumer<Boolean> save)
 	{
 		saveStatsHidden = save;
 		if (statsHidden == hidden) return;
@@ -1117,14 +1076,14 @@ public class ProfitPanel extends JPanel
 			return;
 		}
 		rollCustomRange();
-		FlipTracker.Snapshot s = got.view;
-		List<FlipTracker.Position> positions = FlipTracker.positions(s.lots);
+		Snapshot s = got.view;
+		List<Position> positions = FlipTracker.positions(s.lots);
 
 		// The period chosen for the headline also decides which flips are listed.
 		long since = periodStart();
 		long until = periodEnd();
-		List<FlipTracker.Flip> flips = new ArrayList<>();
-		for (FlipTracker.Flip f : s.flips)
+		List<Flip> flips = new ArrayList<>();
+		for (Flip f : s.flips)
 		{
 			if (f.sellTime >= since && f.sellTime < until) flips.add(f);
 			// A custom range over the whole timeline also takes flips with no date, like All
@@ -1142,61 +1101,58 @@ public class ProfitPanel extends JPanel
 
 		listPanel.removeAll();
 		pendingIcons.clear();
-		if (!s.loaded)
-		{
-			addEmptyMessage("Log in to see your flips.");
-		}
+		if (!s.loaded) addEmptyMessage("Log in to see your flips.");
 		else
 		{
 			if (view == View.ACTIVITY) activityView.addHistoryNotice(s);
 			// Flips lists completed flips only; a sale still waiting for its buy is in Activity
-			List<FlipTracker.Flip> completed = new ArrayList<>();
-			for (FlipTracker.Flip f : flips)
+			List<Flip> completed = new ArrayList<>();
+			for (Flip f : flips)
 			{
 				if (f.matched()) completed.add(f);
 			}
 			// Activity: long-term holds, then each offer still waiting for its match, whatever the period
-			List<FlipTracker.Position> holds = new ArrayList<>();
-			for (FlipTracker.Position p : positions)
+			List<Position> holds = new ArrayList<>();
+			for (Position p : positions)
 			{
 				if (p.hold) holds.add(p);
 			}
-			List<FlipTracker.Lot> buys = new ArrayList<>();
-			for (FlipTracker.Lot l : s.lots)
+			List<Lot> buys = new ArrayList<>();
+			for (Lot l : s.lots)
 			{
 				if (!l.hold) buys.add(l);
 			}
-			List<FlipTracker.Flip> sells = new ArrayList<>();
-			for (FlipTracker.Flip f : s.flips)
+			List<Flip> sells = new ArrayList<>();
+			for (Flip f : s.flips)
 			{
 				if (!f.matched()) sells.add(f);
 			}
 
 			// The search narrows the list only; the headline still covers the whole period
-			List<FlipTracker.Flip> listedFlips = completed;
-			List<FlipTracker.Position> listedHolds = holds;
-			List<FlipTracker.Lot> listedBuys = buys;
-			List<FlipTracker.Flip> listedSells = sells;
+			List<Flip> listedFlips = completed;
+			List<Position> listedHolds = holds;
+			List<Lot> listedBuys = buys;
+			List<Flip> listedSells = sells;
 			if (!search.isEmpty())
 			{
 				listedFlips = new ArrayList<>();
-				for (FlipTracker.Flip f : completed)
+				for (Flip f : completed)
 				{
 					if (matchesSearch(f.itemId) || f.linked != null && f.linked.name != null
 							&& f.linked.name.toLowerCase(Locale.ROOT).contains(search)) listedFlips.add(f);
 				}
 				listedHolds = new ArrayList<>();
-				for (FlipTracker.Position p : holds)
+				for (Position p : holds)
 				{
 					if (matchesSearch(p.itemId)) listedHolds.add(p);
 				}
 				listedBuys = new ArrayList<>();
-				for (FlipTracker.Lot l : buys)
+				for (Lot l : buys)
 				{
 					if (matchesSearch(l.itemId)) listedBuys.add(l);
 				}
 				listedSells = new ArrayList<>();
-				for (FlipTracker.Flip f : sells)
+				for (Flip f : sells)
 				{
 					if (matchesSearch(f.itemId)) listedSells.add(f);
 				}
@@ -1216,12 +1172,12 @@ public class ProfitPanel extends JPanel
 			else if (activity) activityView.addActivityRows(listedHolds, listedBuys, listedSells, positions);
 			else if (byItem)
 			{
-				List<FlipTracker.Flip> inHorizon = listedFlips;
+				List<Flip> inHorizon = listedFlips;
 				if (horizonFilter != null)
 				{
 					flipsView.addHorizonFilterBar();
 					inHorizon = new ArrayList<>();
-					for (FlipTracker.Flip f : listedFlips)
+					for (Flip f : listedFlips)
 					{
 						if (DeskStats.Horizon.of(f) == horizonFilter) inHorizon.add(f);
 					}
@@ -1290,7 +1246,7 @@ public class ProfitPanel extends JPanel
 	{
 		Loaded l = loaded;
 		if (l == null) return null;
-		for (FlipTracker.AccountInfo a : l.accounts)
+		for (AccountInfo a : l.accounts)
 		{
 			if (a.hash == hash) return a.name;
 		}
@@ -1309,7 +1265,7 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** As {@link #confirmEdit}, for several accounts at once: true only if every one may be changed. */
-	private void confirmEdits(Component parent, java.util.Collection<Long> accounts, Consumer<Boolean> answer)
+	private void confirmEdits(Component parent, Collection<Long> accounts, Consumer<Boolean> answer)
 	{
 		FlipTracker t = tracker;
 		if (t == null)
@@ -1374,7 +1330,7 @@ public class ProfitPanel extends JPanel
 	 * once it's done, even if it failed. The card it came from (if any) has its buttons turned
 	 * off until then, so it can't be sent twice. {@code started} (if any) runs once it's sent.
 	 */
-	void edit(String card, java.util.Collection<Long> accounts, Consumer<FlipTracker> change, Runnable started)
+	void edit(String card, Collection<Long> accounts, Consumer<FlipTracker> change, Runnable started)
 	{
 		FlipTracker t = tracker;
 		if (t == null) return;
@@ -1407,7 +1363,7 @@ public class ProfitPanel extends JPanel
 	static final int UNDO_MS = 8_000;
 	private static final int UNDO_TICK_MS = 100;
 	/** What the last delete took out, until it's undone or the bar goes. */
-	private List<FlipTracker.Removed> undoable;
+	private List<Removed> undoable;
 	private int undoLeft;
 	private JPanel undoBar;
 	/** Holds the Undo button, made again each time so it takes the theme's colour. */
@@ -1455,29 +1411,29 @@ public class ProfitPanel extends JPanel
 	 * @param done what the bar says, such as "Deleted a flip of 3 x Abyssal whip" (plain text)
 	 * @param take makes the delete, saying what it took out
 	 */
-	void deleteWithUndo(String card, long account, String done, java.util.function.Function<FlipTracker, FlipTracker.Removed> take)
+	void deleteWithUndo(String card, long account, String done, Function<FlipTracker, Removed> take)
 	{
 		deleteAllWithUndo(card, Collections.singletonList(account), done, t -> Collections.singletonList(take.apply(t)));
 	}
 
 	/** {@link #deleteWithUndo} for a delete across several accounts. */
-	void deleteAllWithUndo(String card, java.util.Collection<Long> accounts, String done,
-						   java.util.function.Function<FlipTracker, List<FlipTracker.Removed>> take)
+	void deleteAllWithUndo(String card, Collection<Long> accounts, String done,
+						   Function<FlipTracker, List<Removed>> take)
 	{
 		edit(card, accounts, t ->
 		{
-			List<FlipTracker.Removed> removed = take.apply(t);
+			List<Removed> removed = take.apply(t);
 			SwingUtilities.invokeLater(() -> offerUndo(done, removed));
 		}, null);
 	}
 
 	/** Show the bar for what was just deleted, in place of any earlier one, which can no longer be undone. */
-	private void offerUndo(String done, List<FlipTracker.Removed> removed)
+	private void offerUndo(String done, List<Removed> removed)
 	{
-		List<FlipTracker.Removed> kept = new ArrayList<>();
+		List<Removed> kept = new ArrayList<>();
 		if (removed != null)
 		{
-			for (FlipTracker.Removed r : removed)
+			for (Removed r : removed)
 			{
 				if (r != null && !r.isEmpty()) kept.add(r);
 			}
@@ -1525,14 +1481,14 @@ public class ProfitPanel extends JPanel
 	/** Put back what the last delete took out. */
 	private void undo()
 	{
-		List<FlipTracker.Removed> taken = undoable;
+		List<Removed> taken = undoable;
 		clearUndo();
 		if (taken == null) return;
-		java.util.Set<Long> accounts = new java.util.LinkedHashSet<>();
-		for (FlipTracker.Removed r : taken) accounts.add(r.account);
+		Set<Long> accounts = new LinkedHashSet<>();
+		for (Removed r : taken) accounts.add(r.account);
 		edit(null, accounts, t ->
 		{
-			for (FlipTracker.Removed r : taken) t.putBack(r);
+			for (Removed r : taken) t.putBack(r);
 		}, null);
 	}
 
@@ -1579,12 +1535,12 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Offer the accounts that have flipped in the market shown, and all of them together. */
-	private void syncAccountBox(List<FlipTracker.AccountInfo> accounts)
+	private void syncAccountBox(List<AccountInfo> accounts)
 	{
 		List<AccountChoice> choices = new ArrayList<>();
 		int unnamed = 0;
 		boolean anyCurrent = false;
-		for (FlipTracker.AccountInfo a : accounts)
+		for (AccountInfo a : accounts)
 		{
 			String label = a.name != null ? cleanName(a.name) : a.current ? "This account" : "Other account " + (++unnamed);
 			choices.add(new AccountChoice(a.current ? null : a.hash, label));
@@ -1643,7 +1599,7 @@ public class ProfitPanel extends JPanel
 	 * The play rank and the profit rank, side by side under the title. Both come from every flip
 	 * of every account in the market shown, whichever account is being shown.
 	 */
-	private void rebuildRanks(FlipTracker.Snapshot s)
+	private void rebuildRanks(Snapshot s)
 	{
 		rankBar.removeAll();
 		rankBar.setVisible(showRanks && s.loaded);
@@ -1651,7 +1607,7 @@ public class ProfitPanel extends JPanel
 		List<Long> big = new ArrayList<>();
 		long total = s.archived.profit;
 		if (s.archived.bigProfits != null) big.addAll(s.archived.bigProfits);
-		for (FlipTracker.Flip f : s.flips)
+		for (Flip f : s.flips)
 		{
 			if (f.matched()) total += f.profit();
 		}
@@ -1661,11 +1617,11 @@ public class ProfitPanel extends JPanel
 			if (p >= Ranks.MIN_PLAY_PROFIT) big.add(p);
 		}
 
-		Ranks.Play play = Ranks.play(big);
+		Play play = Ranks.play(big);
 		applyTheme(play, Ranks.total(total), s.loaded);
 		if (!rankBar.isVisible()) return;
 
-		Ranks.Play nextPlay = play.next();
+		Play nextPlay = play.next();
 		StringBuilder playTip = new StringBuilder("<html>");
 		playTip.append(play.requirement);
 		if (nextPlay != null) playTip.append("<br>Next: ").append(nextPlay.label).append(", ").append(nextPlay.requirement);
@@ -1673,8 +1629,8 @@ public class ProfitPanel extends JPanel
 		playTip.append("<br>From every account's flips ").append(onMarket(market));
 		playTip.append("</html>");
 
-		Ranks.Total rank = Ranks.total(total);
-		Ranks.Total nextRank = rank.next();
+		Total rank = Ranks.total(total);
+		Total nextRank = rank.next();
 		StringBuilder totalTip = new StringBuilder("<html>");
 		totalTip.append(rank.amount).append(" profit logged");
 		if (nextRank != null) totalTip.append("<br>Next: ").append(nextRank.label).append(" at ").append(nextRank.amount);
@@ -1683,15 +1639,15 @@ public class ProfitPanel extends JPanel
 
 		// Both badges always, the same size. The top profit rank glints, so its black and gold
 		// stands out from the dark panel
-		boolean kingpin = rank == Ranks.Total.KINGPIN;
-		rankBar.add(new RankBadge(play.label, play.color, play == Ranks.Play.MASTERMIND, false, playTip.toString()));
+		boolean kingpin = rank == Total.KINGPIN;
+		rankBar.add(new RankBadge(play.label, play.color, play == Play.MASTERMIND, false, playTip.toString()));
 		rankBar.add(new RankBadge(rank.label, rank.color, kingpin, kingpin, totalTip.toString()));
 		rankBar.revalidate();
 		rankBar.repaint();
 	}
 
 	/** Show the chosen theme if the ranks unlock it, the default otherwise, saying what unlocks it. */
-	private void applyTheme(Ranks.Play play, Ranks.Total total, boolean known)
+	private void applyTheme(Play play, Total total, boolean known)
 	{
 		// Until an account's flips are loaded the ranks aren't known: a theme a rank unlocks keeps
 		// what is shown. A code's theme, or the default, doesn't need them
@@ -1740,12 +1696,12 @@ public class ProfitPanel extends JPanel
 	 * Whether the custom range starts at the left end of the timeline. The archive holds
 	 * the oldest flips, older than any listed, so a range from the start includes it.
 	 */
-	boolean customFromStart(FlipTracker.Snapshot s)
+	boolean customFromStart(Snapshot s)
 	{
 		if (period != Period.CUSTOM) return false;
 		ZoneId zone = ZoneId.systemDefault();
 		LocalDate first = LocalDate.now(zone).minusDays(ProfitTimeline.MIN_DAYS - 1);
-		for (FlipTracker.Flip f : s.flips)
+		for (Flip f : s.flips)
 		{
 			if (!f.matched() || f.sellTime <= 0) continue;
 			LocalDate day = Instant.ofEpochMilli(f.sellTime).atZone(zone).toLocalDate();
@@ -1755,7 +1711,7 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Whether the custom range runs the whole timeline, so it shows the same as All. */
-	boolean customCoversAll(FlipTracker.Snapshot s)
+	boolean customCoversAll(Snapshot s)
 	{
 		rollCustomRange();
 		return customFromStart(s) && (customEndsToday || !customTo.isBefore(LocalDate.now()));
@@ -1838,10 +1794,10 @@ public class ProfitPanel extends JPanel
 	}
 
 	/** Whether the account has any completed flip at all, in any period. */
-	static boolean anyCompleted(FlipTracker.Snapshot s)
+	static boolean anyCompleted(Snapshot s)
 	{
 		if (s.archived.flips > 0) return true;
-		for (FlipTracker.Flip f : s.flips)
+		for (Flip f : s.flips)
 		{
 			if (f.matched()) return true;
 		}

@@ -1,14 +1,11 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.util.QuantityFormatter;
-
 import java.text.ParseException;
-import java.util.ArrayList;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.LongFunction;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.regex.*;
 
 /**
  * Search query for the GE history:
@@ -36,16 +33,16 @@ class GeHistoryFilter
 	 */
 	static final class FlipWindow
 	{
-		final java.util.Set<Integer> items;
+		final Set<Integer> items;
 		final long from;
 		final long to;
 
 		FlipWindow(int itemId, long buyTime, long sellTime)
 		{
-			this(java.util.Collections.singleton(itemId), buyTime, sellTime);
+			this(Collections.singleton(itemId), buyTime, sellTime);
 		}
 
-		FlipWindow(java.util.Set<Integer> items, long buyTime, long sellTime)
+		FlipWindow(Set<Integer> items, long buyTime, long sellTime)
 		{
 			this.items = items;
 			this.from = (buyTime > 0 ? buyTime : sellTime) - BEFORE_MS;

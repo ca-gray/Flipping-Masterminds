@@ -4,15 +4,8 @@ import com.flippingmasterminds.FlipTracker.Data;
 import com.flippingmasterminds.FlipTracker.Flip;
 import com.flippingmasterminds.FlipTracker.HistoryUpdate;
 import com.flippingmasterminds.FlipTracker.Lot;
-
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Deque;
-import java.util.HashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 
 import static com.flippingmasterminds.FlipTracker.share;
 
@@ -71,10 +64,7 @@ final class HistoryReconcile
 			List<Flip> sold = linked.get(i);
 			if (sold != null)
 			{
-				for (Flip flip : sold)
-				{
-					fillCost(data, flip, stock.get(row.itemId), update);
-				}
+				for (Flip flip : sold) fillCost(data, flip, stock.get(row.itemId), update);
 			}
 			if (known[i]) continue;
 
@@ -84,10 +74,7 @@ final class HistoryReconcile
 				stock.computeIfAbsent(row.itemId, k -> new ArrayDeque<>())
 						.addLast(new HistoryStock(row.quantity, row.total, time));
 			}
-			else if (sold == null)
-			{
-				addMissedSale(data, market, row, time, stock.get(row.itemId), update);
-			}
+			else if (sold == null) addMissedSale(data, market, row, time, stock.get(row.itemId), update);
 		}
 
 		for (Map.Entry<Integer, Deque<HistoryStock>> e : stock.entrySet())
@@ -152,10 +139,7 @@ final class HistoryReconcile
 	{
 		Map<Integer, List<Flip>> linked = new HashMap<>();
 		int[] room = new int[rows.size()];
-		for (int i = 0; i < room.length; i++)
-		{
-			room[i] = rows.get(i).quantity;
-		}
+		for (int i = 0; i < room.length; i++) room[i] = rows.get(i).quantity;
 		for (Flip flip : data.flips)
 		{
 			if (flip.market() != market || flip.matched()) continue;

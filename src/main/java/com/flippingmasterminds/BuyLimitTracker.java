@@ -1,16 +1,8 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.config.ConfigManager;
-import net.runelite.client.config.RuneScapeProfile;
-import net.runelite.client.config.RuneScapeProfileType;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Iterator;
+import net.runelite.client.config.*;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 
 /**
  * Tracks the GE's 4-hour buy limit windows, per account (RS profile) and market. Hardcore
@@ -63,10 +55,7 @@ public class BuyLimitTracker
 			record = new BuyRecord(System.currentTimeMillis(), quantity);
 			records.put(itemId, record);
 		}
-		else
-		{
-			record.addQuantity(quantity);
-		}
+		else record.addQuantity(quantity);
 
 		save();
 	}
@@ -85,10 +74,7 @@ public class BuyLimitTracker
 		if (!expiredOnLoad.isEmpty())
 		{
 			// Listed once only; they drop out on the next call like any other reset.
-			for (Map.Entry<Integer, BuyRecord> e : expiredOnLoad.entrySet())
-			{
-				trackedData.put(e.getKey(), e.getValue().toLimit());
-			}
+			for (Map.Entry<Integer, BuyRecord> e : expiredOnLoad.entrySet()) trackedData.put(e.getKey(), e.getValue().toLimit());
 			expiredOnLoad.clear();
 			// Saving leaves them out, so they aren't reported again after a restart.
 			save();
@@ -107,16 +93,10 @@ public class BuyLimitTracker
 				iterator.remove();
 				removedAny = true;
 			}
-			else
-			{
-				trackedData.put(entry.getKey(), record.toLimit());
-			}
+			else trackedData.put(entry.getKey(), record.toLimit());
 		}
 
-		if (removedAny)
-		{
-			save();
-		}
+		if (removedAny) save();
 
 		return trackedData;
 	}
@@ -335,10 +315,7 @@ public class BuyLimitTracker
 				long timestamp = Long.parseLong(parts[1]);
 				int  qty       = Integer.parseInt(parts[2]);
 				BuyRecord record = new BuyRecord(timestamp, qty);
-				if (keepExpired || !record.isExpired())
-				{
-					parsed.put(itemId, record);
-				}
+				if (keepExpired || !record.isExpired()) parsed.put(itemId, record);
 			}
 			catch (NumberFormatException ignored) {}
 		}
@@ -435,10 +412,7 @@ public class BuyLimitTracker
 	private static Map<Integer, Limit> toTracked(Map<Integer, BuyRecord> recs)
 	{
 		Map<Integer, Limit> out = new HashMap<>();
-		for (Map.Entry<Integer, BuyRecord> e : recs.entrySet())
-		{
-			out.put(e.getKey(), e.getValue().toLimit());
-		}
+		for (Map.Entry<Integer, BuyRecord> e : recs.entrySet()) out.put(e.getKey(), e.getValue().toLimit());
 		return out;
 	}
 

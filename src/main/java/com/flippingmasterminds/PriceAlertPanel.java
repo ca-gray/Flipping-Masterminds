@@ -1,28 +1,21 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.PluginPanel;
-
+import net.runelite.client.ui.*;
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.border.Border;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.event.*;
 import java.awt.*;
-import java.awt.event.HierarchyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.awt.event.*;
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.regex.*;
+import com.flippingmasterminds.PriceAlertTracker.Direction;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 public class PriceAlertPanel extends JPanel
 {
@@ -35,7 +28,7 @@ public class PriceAlertPanel extends JPanel
 	private JTextField searchField;
 	private JPanel searchResultsPanel;
 	private JTextField targetPriceField;
-	private JComboBox<PriceAlertTracker.Direction> directionDropdown;
+	private JComboBox<Direction> directionDropdown;
 	private JTextField expiresField;
 	private JButton addButton;
 	private JPanel alertListPanel;
@@ -93,12 +86,7 @@ public class PriceAlertPanel extends JPanel
 		JPanel listWrapper = new JPanel(new BorderLayout());
 		listWrapper.add(alertListPanel, BorderLayout.NORTH);
 
-		alertScroll = new JScrollPane(listWrapper);
-		alertScroll.setBorder(null);
-		alertScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-		JScrollBar vsb = alertScroll.getVerticalScrollBar();
-		vsb.setPreferredSize(new Dimension(8, 0));
-		vsb.setUnitIncrement(16);
+		alertScroll = slimScroll(new JScrollPane(listWrapper));
 
 		add(alertScroll, BorderLayout.CENTER);
 		add(createBottomBar(), BorderLayout.SOUTH);
@@ -205,7 +193,7 @@ public class PriceAlertPanel extends JPanel
 
 		lbl.gridy++; fld.gridy++;
 		row.add(new JLabel("Condition:"), lbl);
-		directionDropdown = new JComboBox<>(PriceAlertTracker.Direction.values());
+		directionDropdown = new JComboBox<>(Direction.values());
 		row.add(directionDropdown, fld);
 
 		lbl.gridy++; fld.gridy++;
@@ -266,21 +254,10 @@ public class PriceAlertPanel extends JPanel
 		form.add(Box.createVerticalStrut(4));
 		form.add(new JSeparator());
 
-		searchField.getDocument().addDocumentListener(new DocumentListener()
-		{
-			public void insertUpdate(DocumentEvent e)  { onSearchChanged(); }
-			public void removeUpdate(DocumentEvent e)  { onSearchChanged(); }
-			public void changedUpdate(DocumentEvent e) { onSearchChanged(); }
-		});
+		onChange(searchField, this::onSearchChanged);
 
-		DocumentListener buttonUpdater = new DocumentListener()
-		{
-			public void insertUpdate(DocumentEvent e)  { updateAddButton(); }
-			public void removeUpdate(DocumentEvent e)  { updateAddButton(); }
-			public void changedUpdate(DocumentEvent e) { updateAddButton(); }
-		};
-		targetPriceField.getDocument().addDocumentListener(buttonUpdater);
-		expiresField.getDocument().addDocumentListener(buttonUpdater);
+		onChange(targetPriceField, this::updateAddButton);
+		onChange(expiresField, this::updateAddButton);
 
 		return form;
 	}
@@ -363,7 +340,7 @@ public class PriceAlertPanel extends JPanel
 		{
 			JPanel resultRow = new JPanel(new BorderLayout());
 			resultRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
-			resultRow.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			resultRow.setCursor(HAND);
 
 			String priceStr = "";
 			if (currentPrices != null && currentPrices.containsKey(im.id))
@@ -462,8 +439,8 @@ public class PriceAlertPanel extends JPanel
 		long expiryMs = parseDuration(expiresField.getText());
 		if (expiryMs <= 0) return;
 
-		PriceAlertTracker.Direction dir =
-				(PriceAlertTracker.Direction) directionDropdown.getSelectedItem();
+		Direction dir =
+				(Direction) directionDropdown.getSelectedItem();
 
 		if (tracker.hasActiveDuplicate(selectedItemId, targetPrice, dir, market))
 		{
@@ -558,9 +535,9 @@ public class PriceAlertPanel extends JPanel
 		rebuildAlertList();
 	}
 
-	private static String movementText(PriceAlertTracker.Direction dir)
+	private static String movementText(Direction dir)
 	{
-		return dir == PriceAlertTracker.Direction.BELOW ? "falls to" : "rises to";
+		return dir == Direction.BELOW ? "falls to" : "rises to";
 	}
 
 	/** The highest price an item can have on the GE. */
@@ -575,7 +552,7 @@ public class PriceAlertPanel extends JPanel
 	{
 		String error;
 		long price;
-		PriceAlertTracker.Direction direction;
+		Direction direction;
 		long expiryMs;
 		/** 0 if the command has no item_id. */
 		int itemId;
@@ -599,22 +576,13 @@ public class PriceAlertPanel extends JPanel
 		String cmd = raw.trim().replaceFirst("(?i)^/?track_price\\s*", "");
 
 		String priceText = extractPrice(cmd);
-		if (priceText == null)
-		{
-			return DiscordCommand.error("The command has no price. It needs something like price:1.5m.");
-		}
+		if (priceText == null) return DiscordCommand.error("The command has no price. It needs something like price:1.5m.");
 		String priceError = alertPriceError(priceText);
-		if (priceError != null)
-		{
-			return DiscordCommand.error("\"price:" + priceText + "\": " + priceError);
-		}
+		if (priceError != null) return DiscordCommand.error("\"price:" + priceText + "\": " + priceError);
 		long price = parseShorthandPrice(priceText);
 
 		String movement = extractMovement(cmd);
-		if (movement == null)
-		{
-			return DiscordCommand.error("The command needs movement:Rises To or movement:Falls To.");
-		}
+		if (movement == null) return DiscordCommand.error("The command needs movement:Rises To or movement:Falls To.");
 
 		long expiryMs = DEFAULT_DISCORD_EXPIRY_MS;
 		String hoursText = extractValue(cmd, "fs_hours");
@@ -642,7 +610,7 @@ public class PriceAlertPanel extends JPanel
 
 		DiscordCommand out = new DiscordCommand();
 		out.price     = price;
-		out.direction = "falls".equals(movement) ? PriceAlertTracker.Direction.BELOW : PriceAlertTracker.Direction.ABOVE;
+		out.direction = "falls".equals(movement) ? Direction.BELOW : Direction.ABOVE;
 		out.expiryMs  = expiryMs;
 		out.itemId    = itemId;
 		out.itemName  = extractString(cmd, "item_name");
@@ -675,10 +643,7 @@ public class PriceAlertPanel extends JPanel
 	static String itemNameError(Iterable<ItemMeta> items, String name)
 	{
 		ItemMeta best = bestNameMatch(items, name);
-		if (best == null)
-		{
-			return "No item is called \"" + name + "\". Check the name, or use item_id, e.g. item_id:4151.";
-		}
+		if (best == null) return "No item is called \"" + name + "\". Check the name, or use item_id, e.g. item_id:4151.";
 		if (matchRank(best.name, name.toLowerCase(Locale.ROOT)) == 0) return null;
 		return "No item is called \"" + name + "\". The closest is " + best.name
 				+ ". Use its exact name, or item_id:" + best.id + ".";
@@ -885,22 +850,7 @@ public class PriceAlertPanel extends JPanel
 						  : alert.stale     ? STALE_BG
 						  : UNTRIGGERED_BG;
 
-		JPanel row = new JPanel(new BorderLayout(6, 4))
-		{
-			@Override
-			protected void paintComponent(Graphics g)
-			{
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-				g2.setColor(getBackground());
-				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-				g2.setColor(borderColor);
-				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
-				g2.dispose();
-			}
-		};
-		row.setOpaque(false);
+		JPanel row = roundCard(new BorderLayout(6, 4), borderColor, 10);
 		row.setBackground(bgColor);
 		row.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
 		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
@@ -923,28 +873,24 @@ public class PriceAlertPanel extends JPanel
 
 		String name = alert.itemName;
 		if (name.length() > 20) name = name.substring(0, 20) + "...";
-		JLabel nameLabel = new JLabel(name);
-		nameLabel.setForeground(Color.WHITE);
-		nameLabel.setFont(FontManager.getRunescapeBoldFont());
+		JLabel nameLabel = boldLabel(name, Color.WHITE);
 		nameLabel.setToolTipText(alert.itemName);
 		textPanel.add(nameLabel);
 
 		// Direction line; the colour tells the two directions apart
-		String dirText = alert.direction == PriceAlertTracker.Direction.BELOW
+		String dirText = alert.direction == Direction.BELOW
 				? "Below " : "Above ";
 		boolean hardcore = alert.market() == Market.HARDCORE;
 		JLabel condLabel = new JLabel(dirText + formatGp(alert.targetPrice) + (hardcore ? " · Hardcore" : ""));
 		if (hardcore) condLabel.setToolTipText("Watches Hardcore world prices");
-		condLabel.setForeground(alert.direction == PriceAlertTracker.Direction.BELOW
+		condLabel.setForeground(alert.direction == Direction.BELOW
 				? new Color(220, 140, 140) : new Color(140, 200, 140));
 		condLabel.setFont(FontManager.getRunescapeSmallFont());
 		textPanel.add(condLabel);
 
 		if (alert.triggered)
 		{
-			JLabel trigLabel = new JLabel("Triggered at " + formatGp(alert.triggeredPrice));
-			trigLabel.setForeground(new Color(80, 200, 80));
-			trigLabel.setFont(FontManager.getRunescapeBoldFont());
+			JLabel trigLabel = boldLabel("Triggered at " + formatGp(alert.triggeredPrice), new Color(80, 200, 80));
 			textPanel.add(trigLabel);
 		}
 		else if (alert.stale)
@@ -980,9 +926,7 @@ public class PriceAlertPanel extends JPanel
 			}
 			else
 			{
-				JLabel ageLabel = new JLabel("Set " + ageText + " · " + timeLeft);
-				ageLabel.setForeground(new Color(140, 140, 140));
-				ageLabel.setFont(FontManager.getRunescapeSmallFont());
+				JLabel ageLabel = smallLabel("Set " + ageText + " · " + timeLeft, new Color(140, 140, 140));
 				textPanel.add(ageLabel);
 			}
 		}
@@ -996,7 +940,7 @@ public class PriceAlertPanel extends JPanel
 		removeBtn.setBorderPainted(false);
 		removeBtn.setMargin(new Insets(0, 0, 0, 0));
 		removeBtn.setToolTipText("Remove alert");
-		removeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		removeBtn.setCursor(HAND);
 		removeBtn.setPreferredSize(new Dimension(28, 28));
 		removeBtn.addActionListener(e -> {
 			tracker.removeAlert(alert);
@@ -1017,9 +961,7 @@ public class PriceAlertPanel extends JPanel
 		if (hist.isEmpty()) return;
 
 		alertListPanel.add(Box.createVerticalStrut(8));
-		JLabel header = new JLabel("Alert History");
-		header.setFont(FontManager.getRunescapeBoldFont());
-		header.setForeground(new Color(180, 180, 180));
+		JLabel header = boldLabel("Alert History", new Color(180, 180, 180));
 		header.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 0));
 		// Full-width row like the alert rows, so BoxLayout doesn't push a
 		// left-aligned label out to the centre line.
@@ -1031,22 +973,7 @@ public class PriceAlertPanel extends JPanel
 
 		for (PriceAlertTracker.AlertHistoryEntry h : hist)
 		{
-			JPanel hRow = new JPanel(new BorderLayout(6, 0))
-			{
-				@Override
-				protected void paintComponent(Graphics g)
-				{
-					Graphics2D g2 = (Graphics2D) g.create();
-					g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-					g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-					g2.setColor(getBackground());
-					g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-					g2.setColor(ColorScheme.DARK_GRAY_COLOR);
-					g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
-					g2.dispose();
-				}
-			};
-			hRow.setOpaque(false);
+			JPanel hRow = roundCard(new BorderLayout(6, 0), ColorScheme.DARK_GRAY_COLOR, 10);
 			hRow.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 			hRow.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
 			hRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
@@ -1066,10 +993,8 @@ public class PriceAlertPanel extends JPanel
 			textPanel.setOpaque(false);
 
 			String shortName = h.itemName.length() > 20 ? h.itemName.substring(0, 20) + "..." : h.itemName;
-			String dirText = h.direction == PriceAlertTracker.Direction.BELOW ? "Below " : "Above ";
-			JLabel nameLine = new JLabel(shortName + " — " + dirText + formatGp(h.targetPrice));
-			nameLine.setFont(FontManager.getRunescapeSmallFont());
-			nameLine.setForeground(new Color(160, 160, 160));
+			String dirText = h.direction == Direction.BELOW ? "Below " : "Above ";
+			JLabel nameLine = smallLabel(shortName + " — " + dirText + formatGp(h.targetPrice), new Color(160, 160, 160));
 			nameLine.setToolTipText(h.market() == Market.HARDCORE ? h.itemName + " (Hardcore worlds)" : h.itemName);
 			textPanel.add(nameLine);
 
@@ -1079,9 +1004,7 @@ public class PriceAlertPanel extends JPanel
 					: "Expired";
 			long ago = (System.currentTimeMillis() - h.completedAt) / (60 * 60 * 1000L);
 			String agoText = ago < 1 ? "just now" : ago < 24 ? ago + "h ago" : (ago / 24) + "d ago";
-			JLabel outLine = new JLabel(outcomeText + "  ·  " + agoText);
-			outLine.setFont(FontManager.getRunescapeSmallFont());
-			outLine.setForeground(triggered ? new Color(80, 160, 80) : new Color(180, 140, 50));
+			JLabel outLine = smallLabel(outcomeText + "  ·  " + agoText, triggered ? new Color(80, 160, 80) : new Color(180, 140, 50));
 			textPanel.add(outLine);
 
 			hRow.add(textPanel, BorderLayout.CENTER);
@@ -1092,7 +1015,7 @@ public class PriceAlertPanel extends JPanel
 			removeBtn.setBorderPainted(false);
 			removeBtn.setMargin(new Insets(0, 0, 0, 0));
 			removeBtn.setToolTipText("Remove from history");
-			removeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			removeBtn.setCursor(HAND);
 			removeBtn.setPreferredSize(new Dimension(24, 24));
 			removeBtn.addActionListener(e -> {
 				tracker.removeHistoryEntry(h);
@@ -1119,9 +1042,7 @@ public class PriceAlertPanel extends JPanel
 		@Override
 		public void paintIcon(Component c, Graphics g, int x, int y)
 		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			g2.setColor(color);
 			g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 			g2.drawLine(x, y, x + SIZE, y + SIZE);
@@ -1219,9 +1140,7 @@ public class PriceAlertPanel extends JPanel
 		@Override
 		protected void paintComponent(Graphics g)
 		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			g2.setColor(ColorScheme.DARKER_GRAY_COLOR);
 			g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
 			g2.setColor(edge);

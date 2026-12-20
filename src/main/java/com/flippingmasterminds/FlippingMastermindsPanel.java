@@ -1,27 +1,27 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.PluginPanel;
-import net.runelite.client.util.AsyncBufferedImage;
-import net.runelite.client.util.ImageUtil;
-import net.runelite.client.util.LinkBrowser;
-import net.runelite.client.util.QuantityFormatter;
-
+import net.runelite.client.ui.*;
+import net.runelite.client.util.*;
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.border.Border;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.event.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.*;
+import java.util.List;
 import java.util.concurrent.*;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.function.Consumer;
+import com.flippingmasterminds.PriceDataFetcher.LatestPriceResult;
+import com.flippingmasterminds.PriceGraphs.Series;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 public class FlippingMastermindsPanel extends PluginPanel
 {
@@ -46,7 +46,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	private Set<Integer> slotItems = Collections.emptySet();
 	/** Items starred on their cards, saved through {@link #saveFavourites}. */
 	private final Set<Integer> favourites = new HashSet<>();
-	private java.util.function.Consumer<Set<Integer>> saveFavourites = f -> {};
+	private Consumer<Set<Integer>> saveFavourites = f -> {};
 	/** Price history for the cards' graphs; fetched only when a graph is opened. */
 	private PriceGraphs priceGraphs;
 	private Market market = Market.OSRS;
@@ -54,7 +54,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	 * Cards showing their graph, by item, oldest opened first, with the graph shown (null while it
 	 * loads). At most {@link PriceGraphs#MAX_KEPT}: opening another closes the oldest.
 	 */
-	private final LinkedHashMap<Integer, PriceGraphs.Series> openGraphs = new LinkedHashMap<>();
+	private final LinkedHashMap<Integer, Series> openGraphs = new LinkedHashMap<>();
 	/** The graph drawn for each open card now, to hand it its data when it arrives. */
 	private final Map<Integer, PriceGraphView> graphViews = new HashMap<>();
 	/** The span each open graph was fetched for: changing the time range above the list loads the matching one. */
@@ -170,7 +170,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	/** The player's own number for shuffling Recommended's top picks; see {@link Recommend}. */
 	private long recommendSeed;
 
-	private javax.swing.Timer filterDebounce;
+	private Timer filterDebounce;
 	/** The time range being shown, for captions ("24h") and tooltips ("the last 24 hours"). */
 	private String rangeShort = "24h";
 	private String rangeLong = "the last 24 hours";
@@ -256,9 +256,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		tabBar.add(buyLimitTabBtn);
 		topStrip.add(tabBar);
 
-		JLabel hardcoreLabel = new JLabel("Hardcore world prices");
-		hardcoreLabel.setFont(FontManager.getRunescapeSmallFont());
-		hardcoreLabel.setForeground(new Color(225, 95, 80));
+		JLabel hardcoreLabel = smallLabel("Hardcore world prices", new Color(225, 95, 80));
 		hardcoreLabel.setToolTipText("Change this under Game Mode in the plugin settings");
 		hardcoreBanner = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 2));
 		hardcoreBanner.setOpaque(false);
@@ -382,10 +380,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	/** Puts a dot on a tab that isn't open. Only the Alerts tab gets one. */
 	public void notifyTab(String tab)
 	{
-		if ("alerts".equals(tab) && !"alerts".equals(activeTab))
-		{
-			alertsTabBtn.setNotification(true);
-		}
+		if ("alerts".equals(tab) && !"alerts".equals(activeTab)) alertsTabBtn.setNotification(true);
 	}
 
 	public PriceAlertPanel getAlertPanel()
@@ -478,7 +473,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	}
 
 	/** The starred items, and how to save them when they change. */
-	public void setFavourites(Set<Integer> saved, java.util.function.Consumer<Set<Integer>> save)
+	public void setFavourites(Set<Integer> saved, Consumer<Set<Integer>> save)
 	{
 		favourites.clear();
 		favourites.addAll(saved);
@@ -493,10 +488,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	public void setSlotOffers(List<SlotOffer> offers)
 	{
 		Map<Integer, List<SlotOffer>> byItem = new HashMap<>();
-		for (SlotOffer o : offers)
-		{
-			byItem.computeIfAbsent(o.itemId, k -> new ArrayList<>()).add(o);
-		}
+		for (SlotOffer o : offers) byItem.computeIfAbsent(o.itemId, k -> new ArrayList<>()).add(o);
 		slotOffers = byItem;
 		if (slotsOnly && baseline != null && meta != null) rebuildResults(true);
 	}
@@ -518,10 +510,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		showVolume      = config.showVolume();
 		showPrices      = config.showPrices();
 		showWikiLink    = config.showWikiLink();
-		if (baseline != null && meta != null)
-		{
-			rebuildResults(true);
-		}
+		if (baseline != null && meta != null) rebuildResults(true);
 	}
 
 	// ── Panel builders ────────────────────────────────────────────────────────
@@ -532,23 +521,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		headerPanel.setLayout(new BoxLayout(headerPanel, BoxLayout.Y_AXIS));
 
 		// Search by name, with the favourites filter beside it
-		searchField = new JTextField()
-		{
-			@Override
-			protected void paintComponent(Graphics g)
-			{
-				super.paintComponent(g);
-				if (!getText().isEmpty()) return;
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-				g2.setColor(Color.GRAY);
-				g2.setFont(getFont());
-				Insets in = getInsets();
-				g2.drawString("Search items", in.left + 2,
-						(getHeight() + g2.getFontMetrics().getAscent() - g2.getFontMetrics().getDescent()) / 2);
-				g2.dispose();
-			}
-		};
+		searchField = searchBox();
 		searchField.setToolTipText("Find items by name. While searching, the filters below are ignored");
 		// A small x inside the box on the right, shown while something is typed, that clears it
 		JLabel clearSearch = new JLabel("×");
@@ -588,22 +561,18 @@ public class FlippingMastermindsPanel extends PluginPanel
 				BorderFactory.createEmptyBorder(0, 0, 0, clearWidth)));
 		searchField.setLayout(null);
 		searchField.add(clearSearch);
-		searchField.addComponentListener(new java.awt.event.ComponentAdapter()
+		searchField.addComponentListener(new ComponentAdapter()
 		{
 			@Override
-			public void componentResized(java.awt.event.ComponentEvent e)
+			public void componentResized(ComponentEvent e)
 			{
 				clearSearch.setBounds(searchField.getWidth() - edge.right - clearWidth, 0, clearWidth, searchField.getHeight());
 			}
 		});
-		addDocumentListener(searchField, () -> clearSearch.setVisible(!searchField.getText().isEmpty()));
+		onChange(searchField, () -> clearSearch.setVisible(!searchField.getText().isEmpty()));
 		favouritesToggle = new AnimatedButton();
 		favouritesToggle.setIcon(MarketIcons.STAR_OFF);
-		favouritesToggle.setFocusPainted(false);
-		favouritesToggle.setContentAreaFilled(false);
-		favouritesToggle.setBorderPainted(false);
-		favouritesToggle.setOpaque(false);
-		favouritesToggle.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		flat(favouritesToggle);
 		favouritesToggle.setToolTipText("Show only your favourites (star items on their cards)");
 		favouritesToggle.addActionListener(e ->
 		{
@@ -612,18 +581,14 @@ public class FlippingMastermindsPanel extends PluginPanel
 			rebuildResults();
 		});
 		slotsToggle = new AnimatedButton();
-		slotsToggle.setFocusPainted(false);
-		slotsToggle.setContentAreaFilled(false);
-		slotsToggle.setBorderPainted(false);
-		slotsToggle.setOpaque(false);
-		slotsToggle.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		flat(slotsToggle);
 		slotsToggle.addActionListener(e ->
 		{
 			setListFilter(false, !slotsOnly);
 			rebuildResults();
 		});
 		setListFilter(false, false);
-		JPanel toggles = new JPanel(new java.awt.GridLayout(1, 2, 2, 0));
+		JPanel toggles = new JPanel(new GridLayout(1, 2, 2, 0));
 		toggles.setOpaque(false);
 		toggles.add(slotsToggle);
 		toggles.add(favouritesToggle);
@@ -734,9 +699,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 
 		// On its own line, as "Paused, new prices at 12:34" doesn't fit beside both buttons
 		JPanel statusRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-		lastUpdatedLabel = new JLabel("Not yet loaded");
-		lastUpdatedLabel.setForeground(Color.GRAY);
-		lastUpdatedLabel.setFont(FontManager.getRunescapeSmallFont());
+		lastUpdatedLabel = smallLabel("Not yet loaded", Color.GRAY);
 		statusRow.add(lastUpdatedLabel);
 		headerPanel.add(statusRow);
 		return headerPanel;
@@ -749,15 +712,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 	 */
 	private JScrollPane createBodyPanel()
 	{
-		viewportScroll = new JScrollPane();
-		viewportScroll.setBorder(null);
+		viewportScroll = slimScroll(new JScrollPane());
 		viewportScroll.setBackground(getBackground());
-		viewportScroll.setHorizontalScrollBarPolicy(
-				ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-
-		JScrollBar vsb = viewportScroll.getVerticalScrollBar();
-		vsb.setPreferredSize(new Dimension(8, 0));
-		vsb.setUnitIncrement(16);
 
 		return viewportScroll;
 	}
@@ -797,13 +753,13 @@ public class FlippingMastermindsPanel extends PluginPanel
 		timeRangeDropdown  .addActionListener(e -> refreshWithFilters());
 		performanceDropdown.addActionListener(e -> refreshWithFilters());
 		// Text fields wait for a pause in typing before rebuilding the list.
-		filterDebounce = new javax.swing.Timer(FILTER_DEBOUNCE_MS, e -> refreshWithFilters());
+		filterDebounce = new Timer(FILTER_DEBOUNCE_MS, e -> refreshWithFilters());
 		filterDebounce.setRepeats(false);
-		addDocumentListener(minPriceField,  filterDebounce::restart);
-		addDocumentListener(maxPriceField,  filterDebounce::restart);
-		addDocumentListener(minVolumeField, filterDebounce::restart);
-		addDocumentListener(minMarginField, filterDebounce::restart);
-		addDocumentListener(searchField,    filterDebounce::restart);
+		onChange(minPriceField, filterDebounce::restart);
+		onChange(maxPriceField, filterDebounce::restart);
+		onChange(minVolumeField, filterDebounce::restart);
+		onChange(minMarginField, filterDebounce::restart);
+		onChange(searchField, filterDebounce::restart);
 	}
 
 	// ── Public data entry point ───────────────────────────────────────────────
@@ -814,7 +770,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	 */
 	public void updateMovers(
 			Market forMarket,
-			PriceDataFetcher.LatestPriceResult latest,
+			LatestPriceResult latest,
 			Map<Integer, Long> day,
 			Map<Integer, Long> week,
 			Map<Integer, Long> month,
@@ -826,21 +782,6 @@ public class FlippingMastermindsPanel extends PluginPanel
 			Map<Integer, Long> yearVolume)
 	{
 		if (forMarket != market) return;
-		updateMovers(latest, day, week, month, year, meta, dayVolume, weekVolume, monthVolume, yearVolume);
-	}
-
-	private void updateMovers(
-			PriceDataFetcher.LatestPriceResult latest,
-			Map<Integer, Long> day,
-			Map<Integer, Long> week,
-			Map<Integer, Long> month,
-			Map<Integer, Long> year,
-			Map<Integer, ItemMeta> meta,
-			Map<Integer, Long> dayVolume,
-			Map<Integer, Long> weekVolume,
-			Map<Integer, Long> monthVolume,
-			Map<Integer, Long> yearVolume)
-	{
 		refreshButton.setEnabled(true);
 		refreshButton.setText("Refresh");
 		if (priceGraphs != null) priceGraphs.forgetStale();
@@ -890,7 +831,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 
 	/** Put a fetch's prices into the Market list. */
 	private void showMovers(
-			PriceDataFetcher.LatestPriceResult latest,
+			LatestPriceResult latest,
 			Map<Integer, Long> day,
 			Map<Integer, Long> week,
 			Map<Integer, Long> month,
@@ -1075,10 +1016,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 			showPage(Math.max(0, Math.min(currentPage, pageCount() - 1)),
 					viewportScroll.getVerticalScrollBar().getValue());
 		}
-		else
-		{
-			showPage(0);
-		}
+		else showPage(0);
 	}
 
 	/** One page of the list, built when it is shown. */
@@ -1115,22 +1053,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 	 */
 	private JPanel makeRowPanel(Row r)
 	{
-		JPanel card = new JPanel(new BorderLayout(0, 6))
-		{
-			@Override
-			protected void paintComponent(Graphics g)
-			{
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-				g2.setColor(BG_CARD);
-				g2.fillRoundRect(0, 0, getWidth(), getHeight(), CARD_ARC, CARD_ARC);
-				g2.setColor(BORDER_SUBTLE);
-				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, CARD_ARC, CARD_ARC);
-				g2.dispose();
-			}
-		};
-		card.setOpaque(false);
+		JPanel card = roundCard(new BorderLayout(0, 6), BORDER_SUBTLE, CARD_ARC);
+		card.setBackground(BG_CARD);
 		card.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
 		JPanel header = new JPanel(new BorderLayout(8, 0));
@@ -1150,9 +1074,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		title.setLayout(new BoxLayout(title, BoxLayout.Y_AXIS));
 		title.setOpaque(false);
 
-		JLabel nameLabel = new JLabel(r.displayName);
-		nameLabel.setFont(FontManager.getRunescapeBoldFont());
-		nameLabel.setForeground(Color.WHITE);
+		JLabel nameLabel = boldLabel(r.displayName, Color.WHITE);
 		if (!r.displayName.equals(r.fullName)) nameLabel.setToolTipText(r.fullName);
 		nameLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 		title.add(nameLabel);
@@ -1210,10 +1132,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		{
 			// A row with nothing turned on is left out
 			if (cells[row] == null && cells[row + 1] == null && cells[row + 2] == null) continue;
-			for (int i = row; i < row + 3; i++)
-			{
-				stats.add(cells[i] != null ? cells[i] : blank());
-			}
+			for (int i = row; i < row + 3; i++) stats.add(cells[i] != null ? cells[i] : blank());
 		}
 		stats.setBorder(BorderFactory.createCompoundBorder(
 				BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER_SUBTLE),
@@ -1269,10 +1188,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 			offersBox.setLayout(new BoxLayout(offersBox, BoxLayout.Y_AXIS));
 			offersBox.setOpaque(false);
 			long nowMs = System.currentTimeMillis();
-			for (SlotOffer o : mine)
-			{
-				offersBox.add(SlotOfferCard.build(o, r.buy, r.sell, r.dayVolume, r.limit, nowMs));
-			}
+			for (SlotOffer o : mine) offersBox.add(SlotOfferCard.build(o, r.buy, r.sell, r.dayVolume, r.limit, nowMs));
 			content.add(offersBox, BorderLayout.SOUTH);
 		}
 		showBody(r, body, stats, graphOpen);
@@ -1327,7 +1243,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 			PriceGraphView view = new PriceGraphView(range.lookback);
 			view.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER_SUBTLE));
 			graphViews.put(r.id, view);
-			PriceGraphs.Series shown = openGraphs.get(r.id);
+			Series shown = openGraphs.get(r.id);
 			// One gone out of date is fetched again, like one not fetched yet
 			boolean fresh = shown != null && !shown.stale(System.currentTimeMillis() / 1000);
 			if (fresh && graphRanges.get(r.id) == range) view.setSeries(shown);
@@ -1388,7 +1304,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	private void loadGraph(int itemId, PriceGraphs.Range range)
 	{
 		// What it showed before, kept if this fetch fails
-		PriceGraphs.Series before = graphRanges.put(itemId, range) == range ? openGraphs.get(itemId) : null;
+		Series before = graphRanges.put(itemId, range) == range ? openGraphs.get(itemId) : null;
 		if (priceGraphs == null)
 		{
 			PriceGraphView view = graphViews.get(itemId);
@@ -1403,7 +1319,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 			// A failed fetch keeps the graph open, so its button still closes it: showing what it had
 			// before if anything, and tried again when the card is next drawn
 			if (series != null) openGraphs.put(itemId, series);
-			PriceGraphs.Series shown = series != null ? series : before;
+			Series shown = series != null ? series : before;
 			PriceGraphView view = graphViews.get(itemId);
 			if (view != null) view.setSeries(shown);
 		});
@@ -1427,19 +1343,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 		AnimatedButton btn = new AnimatedButton();
 		btn.setIcon(icon);
 		btn.setToolTipText(tooltip);
-		btn.setFocusPainted(false);
-		btn.setContentAreaFilled(false);
-		btn.setBorderPainted(false);
-		btn.setOpaque(false);
 		btn.setMargin(new Insets(1, 1, 1, 1));
-		btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-		btn.addMouseListener(new MouseAdapter()
-		{
-			@Override public void mouseEntered(MouseEvent e)  { btn.setBg(BTN_HOVER_BG); }
-			@Override public void mouseExited(MouseEvent e)   { btn.setBg(null); }
-			@Override public void mousePressed(MouseEvent e)  { btn.setBg(BTN_PRESS_BG); }
-			@Override public void mouseReleased(MouseEvent e) { btn.setBg(BTN_HOVER_BG); }
-		});
+		styleIconButton(btn);
 		return btn;
 	}
 
@@ -1448,9 +1353,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	{
 		JPanel cell = new JPanel(new BorderLayout());
 		cell.setOpaque(false);
-		JLabel captionLabel = new JLabel(caption);
-		captionLabel.setFont(FontManager.getRunescapeSmallFont());
-		captionLabel.setForeground(Color.GRAY);
+		JLabel captionLabel = smallLabel(caption, Color.GRAY);
 		cell.add(captionLabel, BorderLayout.NORTH);
 		JLabel valueLabel = new JLabel(value);
 		valueLabel.setForeground(color);
@@ -1520,7 +1423,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 
 	private static LocalTime toLocal(long epochSec)
 	{
-		return java.time.Instant.ofEpochSecond(epochSec).atZone(java.time.ZoneId.systemDefault()).toLocalTime();
+		return Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).toLocalTime();
 	}
 
 	/** A price with "gp" while it is written out in full: "262 gp", "2,520 gp", "2.41M". */
@@ -1663,11 +1566,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		{
 			if (icon != null) setIcon(icon);
 			setToolTipText(tooltip);
-			setFocusPainted(false);
-			setContentAreaFilled(false);
-			setBorderPainted(false);
-			setOpaque(false);
-			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			flat(this);
 			setPreferredSize(new Dimension(0, 36));
 
 			addMouseListener(new MouseAdapter()
@@ -1683,9 +1582,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		@Override
 		protected void paintComponent(Graphics g)
 		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 
 			int w = getWidth(), h = getHeight();
 
@@ -1710,9 +1607,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 
 			if (notification && !tabActive)
 			{
-				Graphics2D g3 = (Graphics2D) g.create();
-				g3.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g3.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+				Graphics2D g3 = smooth(g);
 				g3.setColor(NOTIF_DOT);
 				int dotSize = 8;
 				g3.fillOval(w - 14, 4, dotSize, dotSize);
@@ -1726,20 +1621,9 @@ public class FlippingMastermindsPanel extends PluginPanel
 		AnimatedButton btn = new AnimatedButton();
 		if (wikiIcon != null) btn.setIcon(wikiIcon);
 		else btn.setText("Wiki");
-		btn.setFocusPainted(false);
-		btn.setContentAreaFilled(false);
-		btn.setBorderPainted(false);
-		btn.setOpaque(false);
 		btn.setForeground(new Color(180, 180, 220));
 		btn.setToolTipText("View on Wiki Prices");
-		btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-		btn.addMouseListener(new MouseAdapter()
-		{
-			@Override public void mouseEntered(MouseEvent e)  { btn.setBg(BTN_HOVER_BG); }
-			@Override public void mouseExited(MouseEvent e)   { btn.setBg(null); }
-			@Override public void mousePressed(MouseEvent e)  { btn.setBg(BTN_PRESS_BG); }
-			@Override public void mouseReleased(MouseEvent e) { btn.setBg(BTN_HOVER_BG); }
-		});
+		styleIconButton(btn);
 		btn.addActionListener(e -> LinkBrowser.browse(
 				"https://prices.runescape.wiki/osrs/item/" + itemId));
 		return btn;
@@ -1767,11 +1651,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	/** The look and hover of the icon buttons along the top. */
 	private static void styleIconButton(AnimatedButton btn)
 	{
-		btn.setFocusPainted(false);
-		btn.setContentAreaFilled(false);
-		btn.setBorderPainted(false);
-		btn.setOpaque(false);
-		btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		flat(btn);
 		btn.addMouseListener(new MouseAdapter()
 		{
 			@Override public void mouseEntered(MouseEvent e)  { btn.setBg(BTN_HOVER_BG); }
@@ -1854,10 +1734,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 				}
 				catch (NumberFormatException ignored) {}
 			}
-			else if (c instanceof Container)
-			{
-				refreshIcons((Container) c);
-			}
+			else if (c instanceof Container) refreshIcons((Container) c);
 		}
 	}
 
@@ -2013,16 +1890,6 @@ public class FlippingMastermindsPanel extends PluginPanel
 		if (name == null) return "";
 		if (name.length() <= NAME_LIMIT) return name;
 		return name.substring(0, NAME_LIMIT) + "…";
-	}
-
-	private static void addDocumentListener(JTextField field, Runnable onChange)
-	{
-		field.getDocument().addDocumentListener(new DocumentListener()
-		{
-			public void insertUpdate(DocumentEvent e)  { onChange.run(); }
-			public void removeUpdate(DocumentEvent e)  { onChange.run(); }
-			public void changedUpdate(DocumentEvent e) { onChange.run(); }
-		});
 	}
 
 	// ── Row data class ────────────────────────────────────────────────────────

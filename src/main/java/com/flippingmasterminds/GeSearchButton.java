@@ -1,19 +1,11 @@
 package com.flippingmasterminds;
 
-import net.runelite.api.Client;
-import net.runelite.api.FontID;
-import net.runelite.api.ScriptEvent;
-import net.runelite.api.SoundEffectID;
-import net.runelite.api.SpritePixels;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.SpriteID;
 import net.runelite.api.gameval.VarClientID;
-import net.runelite.api.widgets.JavaScriptCallback;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetTextAlignment;
-import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.*;
 import net.runelite.client.util.ImageUtil;
-
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.function.Supplier;

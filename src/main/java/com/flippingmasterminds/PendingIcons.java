@@ -1,11 +1,8 @@
 package com.flippingmasterminds;
 
-import javax.swing.ImageIcon;
-import javax.swing.JLabel;
-import java.util.ArrayList;
-import java.util.HashMap;
+import javax.swing.*;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Labels showing a placeholder until their item icon has loaded. When icons arrive they are

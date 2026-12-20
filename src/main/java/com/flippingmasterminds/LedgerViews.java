@@ -9,13 +9,9 @@ import com.flippingmasterminds.FlipTracker.Position;
 import com.flippingmasterminds.FlipTracker.SlotProgress;
 import com.flippingmasterminds.FlipTracker.Snapshot;
 import com.flippingmasterminds.FlipTracker.Totals;
-
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import com.flippingmasterminds.GeHistoryFilter.FlipWindow;
 
 import static com.flippingmasterminds.FlipTracker.share;
 
@@ -47,40 +43,19 @@ final class LedgerViews
 		return false;
 	}
 
-	/** The economies a number of ledgers have flips, stock or archived totals in, in the order of {@link Market#known()}. */
-	static List<Market> markets(List<Data> ledgers)
-	{
-		Set<Market> found = new HashSet<>();
-		for (Data d : ledgers)
-		{
-			for (Flip f : d.flips) found.add(f.market());
-			for (Lot l : d.lots) found.add(l.market());
-			for (Totals t : d.archived)
-			{
-				if (t.market != null && t.flips > 0) found.add(t.market);
-			}
-		}
-		List<Market> out = new ArrayList<>();
-		for (Market m : Market.known())
-		{
-			if (found.contains(m)) out.add(m);
-		}
-		return out;
-	}
-
 	/** The trades a ledger's flip was made of, by its number; null if there's no dated flip with it. */
-	static GeHistoryFilter.FlipWindow flipWindow(Data data, long id)
+	static FlipWindow flipWindow(Data data, long id)
 	{
 		for (Flip f : data.flips)
 		{
 			if (f.id != id) continue;
 			if (f.sellTime <= 0) return null;
-			if (f.linked == null) return new GeHistoryFilter.FlipWindow(f.itemId, f.buyTime, f.sellTime);
+			if (f.linked == null) return new FlipWindow(f.itemId, f.buyTime, f.sellTime);
 			// A linked flip: every item bought and sold for it
 			Set<Integer> items = new HashSet<>();
 			for (Part p : f.linked.buys) items.add(p.itemId);
 			for (Part p : f.linked.sells) items.add(p.itemId);
-			return new GeHistoryFilter.FlipWindow(items, f.buyTime, f.sellTime);
+			return new FlipWindow(items, f.buyTime, f.sellTime);
 		}
 		return null;
 	}

@@ -1,14 +1,15 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.*;
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.event.*;
 import java.awt.*;
 import java.util.List;
+import java.util.Collections;
+import com.flippingmasterminds.FlipTracker.StockHeld;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 /**
  * A small window to fix a sale whose buy wasn't found, so it counts as a flip: either type what
@@ -27,7 +28,7 @@ final class FixSaleWindow
 	private final String card;
 	private final JDialog dialog;
 	private final JTextField costField = new JTextField(10);
-	private final JLabel costResult = small(" ", Color.LIGHT_GRAY);
+	private final JLabel costResult = smallLabel(" ", Color.LIGHT_GRAY);
 	private final JButton saveCost = new JButton("Save cost");
 	private final JPanel others = new JPanel();
 
@@ -51,18 +52,18 @@ final class FixSaleWindow
 
 		String qty = QuantityFormatter.formatNumber(sale.quantity);
 		String each = QuantityFormatter.formatNumber(sale.revenue / sale.quantity);
-		content.add(left(bold(qty + " x " + panel.nameOf(sale.itemId), Color.WHITE)));
-		content.add(left(small("Sold at " + each + " each, with no buy found for it.", Color.LIGHT_GRAY)));
-		content.add(left(small("Fix it one of these ways and it counts as a flip.", Color.LIGHT_GRAY)));
+		content.add(left(boldLabel(qty + " x " + panel.nameOf(sale.itemId), Color.WHITE)));
+		content.add(left(smallLabel("Sold at " + each + " each, with no buy found for it.", Color.LIGHT_GRAY)));
+		content.add(left(smallLabel("Fix it one of these ways and it counts as a flip.", Color.LIGHT_GRAY)));
 		content.add(Box.createVerticalStrut(12));
 
 		// Typing what it cost
-		content.add(left(bold("Enter what it cost", HEADING)));
+		content.add(left(boldLabel("Enter what it cost", HEADING)));
 		content.add(Box.createVerticalStrut(4));
 		JPanel costRow = new JPanel();
 		costRow.setLayout(new BoxLayout(costRow, BoxLayout.X_AXIS));
 		costRow.setOpaque(false);
-		costRow.add(small("Paid each", Color.LIGHT_GRAY));
+		costRow.add(smallLabel("Paid each", Color.LIGHT_GRAY));
 		costRow.add(Box.createHorizontalStrut(6));
 		costField.setMaximumSize(costField.getPreferredSize());
 		costRow.add(costField);
@@ -75,22 +76,17 @@ final class FixSaleWindow
 		content.add(Box.createVerticalStrut(3));
 		content.add(left(costResult));
 		costField.setToolTipText("Such as 5000, 5k or 1.5m");
-		costField.getDocument().addDocumentListener(new DocumentListener()
-		{
-			@Override public void insertUpdate(DocumentEvent e) { costChanged(); }
-			@Override public void removeUpdate(DocumentEvent e) { costChanged(); }
-			@Override public void changedUpdate(DocumentEvent e) { costChanged(); }
-		});
+		onChange(costField, this::costChanged);
 		costField.addActionListener(e -> saveCost());
 		costChanged();
 		content.add(Box.createVerticalStrut(12));
 
 		// Another character's stock
-		content.add(left(bold("Came from another character", HEADING)));
+		content.add(left(boldLabel("Came from another character", HEADING)));
 		content.add(Box.createVerticalStrut(4));
 		others.setLayout(new BoxLayout(others, BoxLayout.Y_AXIS));
 		others.setOpaque(false);
-		others.add(left(small("Looking through your other characters...", Color.GRAY)));
+		others.add(left(smallLabel("Looking through your other characters...", Color.GRAY)));
 		content.add(left(others));
 		content.add(Box.createVerticalStrut(12));
 
@@ -156,19 +152,16 @@ final class FixSaleWindow
 	}
 
 	/** List the characters holding the item, each with a button to match the sale to their stock. */
-	private void showOthers(List<FlipTracker.StockHeld> held)
+	private void showOthers(List<StockHeld> held)
 	{
 		others.removeAll();
-		if (held == null)
-		{
-			others.add(left(small("Your other characters couldn't be read. Try again in a moment.", Color.GRAY)));
-		}
+		if (held == null) others.add(left(smallLabel("Your other characters couldn't be read. Try again in a moment.", Color.GRAY)));
 		else if (held.isEmpty())
 		{
-			others.add(left(small("<html>None of your other characters has any tracked that was bought before "
+			others.add(left(smallLabel("<html>None of your other characters has any tracked that was bought before "
 					+ "this sale. Enter what it cost above instead.</html>", Color.GRAY)));
 		}
-		for (FlipTracker.StockHeld h : held != null ? held : java.util.Collections.<FlipTracker.StockHeld>emptyList())
+		for (StockHeld h : held != null ? held : Collections.<StockHeld>emptyList())
 		{
 			String name = h.name != null && !h.name.isEmpty() ? h.name : "Another character";
 			int used = Math.min(h.quantity, sale.quantity);
@@ -180,14 +173,14 @@ final class FixSaleWindow
 			row.setOpaque(false);
 			JPanel text = new JPanel(new GridLayout(0, 1, 0, 1));
 			text.setOpaque(false);
-			text.add(bold(name, Color.WHITE));
-			text.add(small(QuantityFormatter.formatNumber(h.quantity) + " held at " + QuantityFormatter.formatNumber(each) + " each",
+			text.add(boldLabel(name, Color.WHITE));
+			text.add(smallLabel(QuantityFormatter.formatNumber(h.quantity) + " held at " + QuantityFormatter.formatNumber(each) + " each",
 					Color.LIGHT_GRAY));
-			JLabel result = small("Profit " + ProfitFormat.signedGp(profit) + " after tax", profit > 0 ? GAIN : profit < 0 ? LOSS : Color.LIGHT_GRAY);
+			JLabel result = smallLabel("Profit " + ProfitFormat.signedGp(profit) + " after tax", profit > 0 ? GAIN : profit < 0 ? LOSS : Color.LIGHT_GRAY);
 			text.add(result);
 			if (used < sale.quantity)
 			{
-				text.add(small("Covers " + QuantityFormatter.formatNumber(used) + " of " + QuantityFormatter.formatNumber(sale.quantity)
+				text.add(smallLabel("Covers " + QuantityFormatter.formatNumber(used) + " of " + QuantityFormatter.formatNumber(sale.quantity)
 						+ "; the rest stays to fix", Color.GRAY));
 			}
 			row.add(text, BorderLayout.CENTER);
@@ -221,19 +214,5 @@ final class FixSaleWindow
 		return c;
 	}
 
-	private static JLabel small(String text, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(color);
-		return l;
-	}
 
-	private static JLabel bold(String text, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeBoldFont());
-		l.setForeground(color);
-		return l;
-	}
 }

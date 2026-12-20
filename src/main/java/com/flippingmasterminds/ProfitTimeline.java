@@ -1,16 +1,12 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.HierarchyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.awt.event.*;
+import java.time.*;
 import java.util.List;
+import java.time.temporal.ChronoUnit;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -41,10 +37,10 @@ class ProfitTimeline extends JComponent
 	private int grabOffset;
 	/** The window watched for losing focus mid-drag; null when none is. */
 	private Window watched;
-	private final java.awt.event.WindowFocusListener focusWatch = new java.awt.event.WindowAdapter()
+	private final WindowFocusListener focusWatch = new WindowAdapter()
 	{
 		@Override
-		public void windowLostFocus(java.awt.event.WindowEvent e)
+		public void windowLostFocus(WindowEvent e)
 		{
 			cancelDrag();
 		}
@@ -62,7 +58,7 @@ class ProfitTimeline extends JComponent
 		setPreferredSize(new Dimension(10, HEIGHT));
 		setMinimumSize(new Dimension(10, HEIGHT));
 		setMaximumSize(new Dimension(Integer.MAX_VALUE, HEIGHT));
-		setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		setCursor(HAND);
 		setToolTipText("");
 		MouseAdapter mouse = new MouseAdapter()
 		{
@@ -182,13 +178,10 @@ class ProfitTimeline extends JComponent
 			if (day.isBefore(oldest)) oldest = day;
 		}
 		first = oldest;
-		int days = (int) java.time.temporal.ChronoUnit.DAYS.between(first, today) + 1;
+		int days = (int) ChronoUnit.DAYS.between(first, today) + 1;
 		daily = DeskStats.dailyProfit(flips, today, days, zone);
 		largest = 1;
-		for (long p : daily)
-		{
-			largest = Math.max(largest, Math.abs(p));
-		}
+		for (long p : daily) largest = Math.max(largest, Math.abs(p));
 		if (dragging == NONE)
 		{
 			from = clampDay(panel.customFrom);
@@ -210,7 +203,7 @@ class ProfitTimeline extends JComponent
 
 	private int clampDay(LocalDate day)
 	{
-		long i = java.time.temporal.ChronoUnit.DAYS.between(first, day);
+		long i = ChronoUnit.DAYS.between(first, day);
 		return (int) Math.max(0, Math.min(daily.length - 1, i));
 	}
 
@@ -238,19 +231,14 @@ class ProfitTimeline extends JComponent
 	@Override
 	protected void paintComponent(Graphics g)
 	{
-		Graphics2D g2 = (Graphics2D) g.create();
-		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		Graphics2D g2 = smooth(g);
 		int w = getWidth();
 		g2.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics fm = g2.getFontMetrics();
 
 		// What the range covers, live while dragging
 		long sum = 0;
-		for (int i = from; i <= to; i++)
-		{
-			sum += daily[i];
-		}
+		for (int i = from; i <= to; i++) sum += daily[i];
 		int days = to - from + 1;
 		String range = SHORT_DATE_FMT.format(first.plusDays(from))
 				+ (days > 1 ? " - " + SHORT_DATE_FMT.format(first.plusDays(to)) : "");

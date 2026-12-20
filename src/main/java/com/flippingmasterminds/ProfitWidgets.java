@@ -1,15 +1,12 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.awt.font.FontRenderContext;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.util.HashMap;
-import java.util.Map;
+import java.awt.event.*;
+import java.util.*;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -171,7 +168,7 @@ final class ProfitWidgets
 			setMargin(new Insets(0, 0, 0, 0));
 			// The look-and-feel's border pads the text enough to cut "Holding 12" short
 			setBorder(BorderFactory.createEmptyBorder());
-			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			setCursor(HAND);
 			setPreferredSize(new Dimension(0, 28));
 			addMouseListener(new MouseAdapter()
 			{
@@ -201,9 +198,7 @@ final class ProfitWidgets
 		@Override
 		protected void paintComponent(Graphics g)
 		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			int w = getWidth(), h = getHeight();
 			boolean gold = active && shown.gilded();
 			if (gold) g2.setPaint(goldFoil(h));

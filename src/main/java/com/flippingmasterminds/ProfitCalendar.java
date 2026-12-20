@@ -1,13 +1,10 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.MouseEvent;
-import java.time.DayOfWeek;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.*;
 import java.util.List;
 
 import static com.flippingmasterminds.ProfitFormat.*;
@@ -90,17 +87,12 @@ class ProfitCalendar extends JComponent
 	@Override
 	protected void paintComponent(Graphics g)
 	{
-		Graphics2D g2 = (Graphics2D) g.create();
-		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		Graphics2D g2 = smooth(g);
 		int cell = cellWidth();
 		g2.setFont(FontManager.getRunescapeSmallFont());
 		FontMetrics fm = g2.getFontMetrics();
 		g2.setColor(Color.GRAY);
-		for (int c = 0; c < 7; c++)
-		{
-			g2.drawString(WEEKDAYS[c], c * cell + (cell - fm.stringWidth(WEEKDAYS[c])) / 2, 10);
-		}
+		for (int c = 0; c < 7; c++) g2.drawString(WEEKDAYS[c], c * cell + (cell - fm.stringWidth(WEEKDAYS[c])) / 2, 10);
 		String week = "Week";
 		g2.drawString(week, getWidth() - fm.stringWidth(week), 10);
 

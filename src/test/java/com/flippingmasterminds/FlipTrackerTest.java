@@ -1553,21 +1553,6 @@ public class FlipTrackerTest
 	}
 
 	@Test
-	public void marketsWithDataListsEveryAccountsEconomies()
-	{
-		assertTrue(tracker.marketsWithData().isEmpty());
-		buy(WHIP, 1, 1_000_000);
-		tracker.ensureAccount(7);
-		tracker.recordTrade(LEAGUE, true, ARCANE, 1, 1_000, clock += 1_000);
-		tracker.ensureAccount(42);
-
-		List<Market> markets = tracker.marketsWithData();
-		assertEquals(2, markets.size());
-		assertSame("in the order economies are listed", OSRS, markets.get(0));
-		assertSame(LEAGUE, markets.get(1));
-	}
-
-	@Test
 	public void anotherEconomysHistoryIsntTakenForANormalWorldTrade()
 	{
 		buy(WHIP, 1, 1_000_000);

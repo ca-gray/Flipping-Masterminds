@@ -2,30 +2,21 @@ package com.flippingmasterminds;
 
 import com.google.gson.Gson;
 import lombok.extern.slf4j.Slf4j;
-import net.runelite.client.util.Filepath;
-import net.runelite.client.util.QuantityFormatter;
-
+import net.runelite.client.util.*;
 import javax.swing.*;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.TableCellEditor;
+import javax.swing.table.*;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.io.IOException;
 import java.util.function.IntFunction;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import com.flippingmasterminds.FlipTracker.Imported;
+import com.flippingmasterminds.FlipTracker.UnsoldItem;
+import com.flippingmasterminds.FuImport.Account;
+import com.flippingmasterminds.FuImport.Found;
 
 /**
  * The Flipping Utilities import, from the settings tickbox: read the copied files, show what
@@ -52,14 +43,14 @@ final class FuImportDialog
 	/** Each account's current {flips, lots} in normal and Hardcore worlds, by hash. */
 	private final Map<Long, int[][]> counts = new HashMap<>();
 	/** Replayed trades by {@link Group#key()}, worked out once and reused by the import. */
-	private final Map<List<Object>, FlipTracker.Imported> previews = new ConcurrentHashMap<>();
+	private final Map<List<Object>, Imported> previews = new ConcurrentHashMap<>();
 	/** Groups being worked out, and ones that failed. Swing thread. */
 	private final Set<List<Object>> pending = new HashSet<>();
 	private final Set<List<Object>> broken = new HashSet<>();
 	/** The confirmation table's model, once shown. */
 	private RowModel model;
 	/** What was read, for going back to the table. Swing thread. */
-	private FuImport.Found found;
+	private Found found;
 	/** Each group's unsold items and their held numbers, by {@link Group#key()}. Swing thread. */
 	private final Map<List<Object>, List<FuStockList.Item>> stock = new HashMap<>();
 	/** The stock list's search and order, kept when going back and forth. */
@@ -194,13 +185,13 @@ final class FuImportDialog
 	{
 		/** Its place in the table, to tell rows apart in a group's key. */
 		final int index;
-		final FuImport.Account account;
+		final Account account;
 		final List<Target> choices;
 		Target target;
 		boolean include = true;
 		boolean hardcore;
 
-		Row(int index, FuImport.Account account, List<Target> choices, Target target)
+		Row(int index, Account account, List<Target> choices, Target target)
 		{
 			this.index = index;
 			this.account = account;
@@ -252,10 +243,10 @@ final class FuImportDialog
 		}
 
 		/** The trades to replay: one file's, or several combined with their repeats taken out. */
-		FuImport.Account account()
+		Account account()
 		{
 			if (rows.size() == 1) return rows.get(0).account;
-			List<FuImport.Account> accounts = new ArrayList<>();
+			List<Account> accounts = new ArrayList<>();
 			for (Row r : rows) accounts.add(r.account);
 			return FuImport.merge(target.name != null ? target.name : rows.get(0).account.name, accounts);
 		}
@@ -299,7 +290,7 @@ final class FuImportDialog
 		progress.indeterminate();
 		run(() ->
 		{
-			FuImport.Found found = FuImport.read(folder, gson);
+			Found found = FuImport.read(folder, gson);
 			long now = System.currentTimeMillis();
 			List<Target> existing = new ArrayList<>();
 			Map<Long, int[][]> current = new HashMap<>();
@@ -309,16 +300,13 @@ final class FuImportDialog
 				current.put(a.hash, new int[][]{tracker.counts(a.hash, Market.OSRS), tracker.counts(a.hash, Market.HARDCORE)});
 			}
 			List<Row> read = new ArrayList<>();
-			for (FuImport.Account a : found.accounts)
+			for (Account a : found.accounts)
 			{
 				List<Target> choices = choices(existing, a.name);
 				read.add(new Row(read.size(), a, choices, defaultTarget(choices, tracker.accountNamed(a.name), a.name)));
 			}
 			// Replay each import as the table first shows it
-			for (Group g : groups(read))
-			{
-				previews.put(g.key(), FlipTracker.rebuild(g.account(), g.market, now, names, null));
-			}
+			for (Group g : groups(read)) previews.put(g.key(), FlipTracker.rebuild(g.account(), g.market, now, names, null));
 			SwingUtilities.invokeLater(() ->
 			{
 				progress.close();
@@ -388,7 +376,7 @@ final class FuImportDialog
 	// ── Confirming ──────────────────────────────────────────────────────────
 
 	/** Show what each character's import would replace, and go ahead only if confirmed. */
-	private void confirm(FuImport.Found found)
+	private void confirm(Found found)
 	{
 		JPanel content = new JPanel(new BorderLayout(0, 10));
 		Dimension fit = fit(1000, 360);
@@ -512,13 +500,13 @@ final class FuImportDialog
 			keys.add(key);
 			if (previews.containsKey(key) || pending.contains(key) || broken.contains(key)) continue;
 			pending.add(key);
-			FuImport.Account account = g.account();
+			Account account = g.account();
 			Market market = g.market;
 			try
 			{
 				tracker.ioExecutor().execute(() ->
 				{
-					FlipTracker.Imported p = null;
+					Imported p = null;
 					try
 					{
 						p = FlipTracker.rebuild(account, market, now, names, null);
@@ -559,7 +547,7 @@ final class FuImportDialog
 	private static final class Pending
 	{
 		final List<Object> key;
-		final FuImport.Account account;
+		final Account account;
 		final Market market;
 		final String files;
 		final boolean listed;
@@ -575,10 +563,10 @@ final class FuImportDialog
 	}
 
 	/** The unsold items of a replay, for the stock list. */
-	static List<FuStockList.Item> stockItems(String files, FlipTracker.Imported imported, IntFunction<String> names)
+	static List<FuStockList.Item> stockItems(String files, Imported imported, IntFunction<String> names)
 	{
 		List<FuStockList.Item> out = new ArrayList<>();
-		for (FlipTracker.UnsoldItem u : imported.unsold())
+		for (UnsoldItem u : imported.unsold())
 		{
 			out.add(new FuStockList.Item(files, u.itemId, FuStockList.itemName(names, u.itemId), u.quantity, u.cost,
 					u.oldest, u.newest));
@@ -609,7 +597,7 @@ final class FuImportDialog
 			Map<List<Object>, List<FuStockList.Item>> made = new HashMap<>();
 			for (Pending p : missing)
 			{
-				FlipTracker.Imported imported = previews.get(p.key);
+				Imported imported = previews.get(p.key);
 				if (imported == null)
 				{
 					imported = FlipTracker.rebuild(p.account, p.market, now, names, null);
@@ -702,10 +690,10 @@ final class FuImportDialog
 		final List<int[]> held = new ArrayList<>();
 		/** How many items have some held long-term. */
 		final int heldItems;
-		FuImport.Account account;
-		FlipTracker.Imported imported;
+		Account account;
+		Imported imported;
 
-		Job(Group g, FlipTracker.Imported preview, List<FuStockList.Item> stock)
+		Job(Group g, Imported preview, List<FuStockList.Item> stock)
 		{
 			target = g.target;
 			market = g.market;
@@ -762,7 +750,7 @@ final class FuImportDialog
 				Job job = jobs.get(i);
 				String label = "Importing into " + job.target.shortName() + " (" + (i + 1) + " of " + jobs.size() + ")";
 				SwingUtilities.invokeLater(() -> progress.label(label));
-				FlipTracker.Imported imported = job.imported != null ? job.imported
+				Imported imported = job.imported != null ? job.imported
 						: FlipTracker.rebuild(job.account, job.market, since, names, null);
 				for (int[] h : job.held) imported.setHeld(h[0], h[1]);
 				progress.step(done.incrementAndGet());
@@ -794,10 +782,7 @@ final class FuImportDialog
 			if (j.target.isNew()) fresh++;
 			text.append("<li><b>").append(escape(j.target.shortName())).append("</b>")
 					.append(j.target.isNew() ? " (new)" : "").append(", ").append(j.market.label().toLowerCase(Locale.ROOT));
-			if (j.files > 1 || !AccountNames.sameName(j.names, j.target.name))
-			{
-				text.append(", from ").append(escape(j.names));
-			}
+			if (j.files > 1 || !AccountNames.sameName(j.names, j.target.name)) text.append(", from ").append(escape(j.names));
 			text.append(": ").append(count(d.flips, "flip", "flips"));
 			if (d.recipeFlips > 0) text.append(" (").append(count(d.recipeFlips, "linked recipe flip", "linked recipe flips")).append(")");
 			text.append(" and ").append(count(d.items, "unsold item", "unsold items"));
@@ -959,7 +944,7 @@ final class FuImportDialog
 			Group g = groupOf(groups(rows), r);
 			if (g == null) return "-";
 			List<Object> key = g.key();
-			FlipTracker.Imported p = previews.get(key);
+			Imported p = previews.get(key);
 			if (p == null) return broken.contains(key) ? "Couldn't work out" : "Working out...";
 			switch (column)
 			{
@@ -967,8 +952,8 @@ final class FuImportDialog
 					return QuantityFormatter.formatNumber(p.flips);
 				default:
 					long cost = 0;
-					List<FlipTracker.UnsoldItem> unsold = p.unsold();
-					for (FlipTracker.UnsoldItem u : unsold) cost += u.cost;
+					List<UnsoldItem> unsold = p.unsold();
+					for (UnsoldItem u : unsold) cost += u.cost;
 					return unsoldText(unsold.size(), cost);
 			}
 		}

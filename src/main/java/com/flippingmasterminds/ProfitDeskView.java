@@ -1,14 +1,14 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.awt.event.*;
 import java.util.List;
-
 import com.flippingmasterminds.ProfitPanel.View;
+import com.flippingmasterminds.DeskStats.Horizon;
+import com.flippingmasterminds.DeskStats.Tally;
+import com.flippingmasterminds.FlipTracker.Flip;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -23,7 +23,7 @@ final class ProfitDeskView
 		this.panel = panel;
 	}
 
-	void addDesk(FlipTracker.Snapshot s, List<FlipTracker.Flip> flips)
+	void addDesk(FlipTracker.Snapshot s, List<Flip> flips)
 	{
 		// Nothing to show yet: what it will show, rather than empty bars and a blank calendar
 		if (!ProfitPanel.anyCompleted(s))
@@ -37,11 +37,8 @@ final class ProfitDeskView
 
 		panel.addHeader(smallLabel("By time horizon", Color.LIGHT_GRAY), smallLabel("click to list", Color.GRAY));
 		long largest = 1;
-		for (DeskStats.Tally t : stats.horizons.values())
-		{
-			largest = Math.max(largest, Math.abs(t.profit));
-		}
-		for (DeskStats.Horizon h : DeskStats.Horizon.values())
+		for (Tally t : stats.horizons.values()) largest = Math.max(largest, Math.abs(t.profit));
+		for (Horizon h : Horizon.values())
 		{
 			panel.listPanel.add(new HorizonRow(h, stats.horizons.get(h), largest));
 			panel.listPanel.add(Box.createVerticalStrut(3));
@@ -54,8 +51,8 @@ final class ProfitDeskView
 		panel.listPanel.add(calendar);
 
 		if (stats.ranked.isEmpty()) return;
-		FlipTracker.Flip best = stats.ranked.get(0);
-		FlipTracker.Flip worst = stats.ranked.get(stats.ranked.size() - 1);
+		Flip best = stats.ranked.get(0);
+		Flip worst = stats.ranked.get(stats.ranked.size() - 1);
 		if (best.profit() > 0)
 		{
 			panel.addHeader(smallLabel("Best play", Color.LIGHT_GRAY), new JLabel());
@@ -71,12 +68,12 @@ final class ProfitDeskView
 	/** One time horizon's results, with a bar for its share of the largest. Lists its flips when clicked. */
 	private class HorizonRow extends JComponent
 	{
-		private final DeskStats.Horizon horizon;
-		private final DeskStats.Tally tally;
+		private final Horizon horizon;
+		private final Tally tally;
 		private final long largest;
 		private boolean hovered;
 
-		HorizonRow(DeskStats.Horizon horizon, DeskStats.Tally tally, long largest)
+		HorizonRow(Horizon horizon, Tally tally, long largest)
 		{
 			this.horizon = horizon;
 			this.tally = tally;
@@ -84,7 +81,7 @@ final class ProfitDeskView
 			setPreferredSize(new Dimension(10, 36));
 			setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
 			if (tally.flips == 0) return;
-			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			setCursor(HAND);
 			addMouseListener(new MouseAdapter()
 			{
 				@Override
@@ -116,9 +113,7 @@ final class ProfitDeskView
 		protected void paintComponent(Graphics g)
 		{
 			paintCard(this, g, hovered);
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			int w = getWidth();
 			boolean empty = tally.flips == 0;
 

@@ -1,17 +1,10 @@
 package com.flippingmasterminds;
 
-import net.runelite.api.Client;
-import net.runelite.api.FontID;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
-import net.runelite.api.widgets.JavaScriptCallback;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetPositionMode;
-import net.runelite.api.widgets.WidgetSizeMode;
-import net.runelite.api.widgets.WidgetTextAlignment;
-import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.*;
 import net.runelite.client.util.QuantityFormatter;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -99,10 +92,7 @@ class OfferHelper
 	/** Take the chips away. */
 	void clear()
 	{
-		for (Widget w : made)
-		{
-			w.setHidden(true);
-		}
+		for (Widget w : made) w.setHidden(true);
 		made.clear();
 		madeIn = null;
 		shown = "";

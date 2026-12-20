@@ -1,8 +1,9 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.ColorScheme;
-
 import java.awt.Color;
+import com.flippingmasterminds.Ranks.Play;
+import com.flippingmasterminds.Ranks.Total;
 
 /**
  * Colour themes for the Profit tab, unlocked by the ranks a player has reached. Each rank
@@ -18,20 +19,20 @@ public enum ProfitTheme
 {
 	DEFAULT("Default", null, null, null, null, null),
 	BROWN("Exit Liq/Pennies", new Color(30, 22, 16), new Color(50, 37, 27), new Color(225, 168, 108),
-			Ranks.Play.EXIT_LIQ, Ranks.Total.PENNIES),
+			Play.EXIT_LIQ, Total.PENNIES),
 	BLUE("Mercher/Trader", new Color(13, 19, 33), new Color(22, 34, 56), new Color(105, 170, 255),
-			Ranks.Play.MERCHER, Ranks.Total.TRADER),
+			Play.MERCHER, Total.TRADER),
 	ORANGE("Elite/Broker", new Color(31, 19, 9), new Color(52, 32, 15), new Color(255, 160, 60),
-			Ranks.Play.ELITE, Ranks.Total.BROKER),
+			Play.ELITE, Total.BROKER),
 	YELLOW("Midas/Tycoon", new Color(29, 26, 9), new Color(48, 43, 15), new Color(250, 215, 80),
-			Ranks.Play.MIDAS, Ranks.Total.TYCOON),
+			Play.MIDAS, Total.TYCOON),
 	GREEN("Mastermind/Magnate", new Color(9, 27, 20), new Color(16, 44, 32), new Color(85, 215, 150),
-			Ranks.Play.MASTERMIND, Ranks.Total.MAGNATE),
+			Play.MASTERMIND, Total.MAGNATE),
 	PINK("Mogul", new Color(31, 11, 25), new Color(52, 19, 42), new Color(250, 130, 200),
-			null, Ranks.Total.MOGUL),
+			null, Total.MOGUL),
 	// Black: near-black with gold, like the Kingpin badge's edge, as a black accent wouldn't show
 	BLACK("Kingpin", new Color(7, 7, 8), new Color(20, 19, 17), new Color(236, 196, 90),
-			null, Ranks.Total.KINGPIN),
+			null, Total.KINGPIN),
 	// Red on black, unlocked by the code from the Discord rather than by a rank. Its red is
 	// deeper than a loss's, so a loss still reads as one
 	SUPREME("Supreme", new Color(10, 5, 6), new Color(28, 11, 13), new Color(220, 30, 48), true),
@@ -63,21 +64,21 @@ public enum ProfitTheme
 	/** Unlocked by a code typed in the settings (see {@link ThemeCodes}), not by a rank. */
 	final boolean byCode;
 	/** The play rank that unlocks it, or null if only a profit rank does. */
-	private final Ranks.Play play;
+	private final Play play;
 	/** The profit rank that unlocks it, or null if none does. */
-	private final Ranks.Total total;
+	private final Total total;
 
 	ProfitTheme(String label, Color background, Color surface, Color accent, boolean byCode)
 	{
 		this(label, background, surface, accent, null, null, byCode);
 	}
 
-	ProfitTheme(String label, Color background, Color surface, Color accent, Ranks.Play play, Ranks.Total total)
+	ProfitTheme(String label, Color background, Color surface, Color accent, Play play, Total total)
 	{
 		this(label, background, surface, accent, play, total, false);
 	}
 
-	ProfitTheme(String label, Color background, Color surface, Color accent, Ranks.Play play, Ranks.Total total,
+	ProfitTheme(String label, Color background, Color surface, Color accent, Play play, Total total,
 			boolean byCode)
 	{
 		this.label = label;
@@ -107,10 +108,10 @@ public enum ProfitTheme
 		this.accent = accent;
 		this.title = accent;
 		// Kingpin's are its light gold, as on its foil
-		this.heading = total == Ranks.Total.KINGPIN ? new Color(255, 226, 140) : mix(accent, surface, 0.15);
+		this.heading = total == Total.KINGPIN ? new Color(255, 226, 140) : mix(accent, surface, 0.15);
 		// Kingpin's black needs a stronger glow to read as gold-lit rather than plain dark
 		// Supreme's near-black too
-		this.glow = mix(background, accent, total == Ranks.Total.KINGPIN || byCode ? 0.45 : 0.30);
+		this.glow = mix(background, accent, total == Total.KINGPIN || byCode ? 0.45 : 0.30);
 	}
 
 	/** The tab's background. */
@@ -197,7 +198,7 @@ public enum ProfitTheme
 	}
 
 	/** Whether the player's ranks unlock it: reaching either rank of its colour, or one above. */
-	boolean unlockedBy(Ranks.Play playRank, Ranks.Total totalRank)
+	boolean unlockedBy(Play playRank, Total totalRank)
 	{
 		// No rank unlocks a code's theme: only its code
 		if (byCode) return false;

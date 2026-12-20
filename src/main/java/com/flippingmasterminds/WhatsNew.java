@@ -1,13 +1,12 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-
+import net.runelite.client.ui.*;
 import javax.swing.*;
 import java.awt.*;
-import java.awt.geom.Ellipse2D;
-import java.awt.geom.RoundRectangle2D;
+import java.awt.geom.*;
 import java.awt.image.BufferedImage;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 /**
  * What's new in this version of the plugin: a few lines shown in a small window from the scroll
@@ -112,18 +111,14 @@ final class WhatsNew
 		content.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		content.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
 
-		JLabel heading = new JLabel("What's new in Flipping Masterminds " + RELEASE);
-		heading.setFont(FontManager.getRunescapeBoldFont());
-		heading.setForeground(new Color(214, 178, 100));
+		JLabel heading = boldLabel("What's new in Flipping Masterminds " + RELEASE, new Color(214, 178, 100));
 		heading.setAlignmentX(Component.LEFT_ALIGNMENT);
 		content.add(heading);
 		content.add(Box.createVerticalStrut(8));
 
 		for (String line : LINES)
 		{
-			JLabel l = new JLabel("<html><div style='width:250px'>&bull;&nbsp;" + line + "</div></html>");
-			l.setFont(FontManager.getRunescapeSmallFont());
-			l.setForeground(new Color(220, 220, 220));
+			JLabel l = smallLabel("<html><div style='width:250px'>&bull;&nbsp;" + line + "</div></html>", new Color(220, 220, 220));
 			l.setAlignmentX(Component.LEFT_ALIGNMENT);
 			content.add(l);
 			content.add(Box.createVerticalStrut(6));

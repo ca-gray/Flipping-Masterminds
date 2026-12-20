@@ -1,18 +1,19 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.game.ItemManager;
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.*;
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
+import javax.swing.Timer;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
-import java.util.ArrayList;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentMap;
+import com.flippingmasterminds.BuyLimitTracker.AccountLimits;
+import com.flippingmasterminds.BuyLimitTracker.Limit;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 public class BuyLimitPanel extends JPanel
 {
@@ -52,9 +53,7 @@ public class BuyLimitPanel extends JPanel
 		title.setAlignmentX(Component.LEFT_ALIGNMENT);
 		header.add(title);
 
-		JLabel subtitle = new JLabel("Active 4-hour buy limit windows");
-		subtitle.setFont(FontManager.getRunescapeSmallFont());
-		subtitle.setForeground(Color.GRAY);
+		JLabel subtitle = smallLabel("Active 4-hour buy limit windows", Color.GRAY);
 		subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
 		header.add(subtitle);
 		header.add(Box.createVerticalStrut(6));
@@ -77,12 +76,7 @@ public class BuyLimitPanel extends JPanel
 		JPanel wrapper = new JPanel(new BorderLayout());
 		wrapper.add(listPanel, BorderLayout.NORTH);
 
-		JScrollPane scroll = new JScrollPane(wrapper);
-		scroll.setBorder(null);
-		scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-		JScrollBar vsb = scroll.getVerticalScrollBar();
-		vsb.setPreferredSize(new Dimension(8, 0));
-		vsb.setUnitIncrement(16);
+		JScrollPane scroll = slimScroll(new JScrollPane(wrapper));
 		add(scroll, BorderLayout.CENTER);
 
 		// Keep the countdowns current, but only while the tab is actually on screen;
@@ -128,7 +122,7 @@ public class BuyLimitPanel extends JPanel
 			return;
 		}
 
-		List<BuyLimitTracker.AccountLimits> accounts = buyLimitTracker.getAllAccounts();
+		List<AccountLimits> accounts = buyLimitTracker.getAllAccounts();
 		updateViewOptions(accounts);
 		ViewOption view = (ViewOption) viewDropdown.getSelectedItem();
 		if (view == null) view = CURRENT;
@@ -136,7 +130,7 @@ public class BuyLimitPanel extends JPanel
 		if (view == ALL)
 		{
 			boolean any = false;
-			for (BuyLimitTracker.AccountLimits a : accounts)
+			for (AccountLimits a : accounts)
 			{
 				if (a.limits.isEmpty()) continue;
 				addAccountHeader(a.name + (a.current ? "  (this account)" : ""));
@@ -147,14 +141,11 @@ public class BuyLimitPanel extends JPanel
 		}
 		else
 		{
-			Map<Integer, BuyLimitTracker.Limit> tracked = null;
-			if (view == CURRENT)
-			{
-				tracked = buyLimitTracker.getAllTracked();
-			}
+			Map<Integer, Limit> tracked = null;
+			if (view == CURRENT) tracked = buyLimitTracker.getAllTracked();
 			else
 			{
-				for (BuyLimitTracker.AccountLimits a : accounts)
+				for (AccountLimits a : accounts)
 				{
 					if (a.id().equals(view.accountId)) tracked = a.limits;
 				}
@@ -166,10 +157,7 @@ public class BuyLimitPanel extends JPanel
 						? "No active buy limits. Buy items on the GE to start tracking."
 						: "No active buy limits on this account.");
 			}
-			else
-			{
-				addLimitRows(tracked);
-			}
+			else addLimitRows(tracked);
 		}
 
 		listPanel.revalidate();
@@ -177,13 +165,13 @@ public class BuyLimitPanel extends JPanel
 	}
 
 	/** Rows for one account, soonest reset first. */
-	private void addLimitRows(Map<Integer, BuyLimitTracker.Limit> tracked)
+	private void addLimitRows(Map<Integer, Limit> tracked)
 	{
 		long now = System.currentTimeMillis();
 		List<long[]> active = new ArrayList<>();
-		for (Map.Entry<Integer, BuyLimitTracker.Limit> entry : tracked.entrySet())
+		for (Map.Entry<Integer, Limit> entry : tracked.entrySet())
 		{
-			BuyLimitTracker.Limit limit = entry.getValue();
+			Limit limit = entry.getValue();
 			long msLeft = limit.firstBuyTimestamp + BuyLimitTracker.WINDOW_MS - now;
 			if (msLeft > 0) active.add(new long[]{entry.getKey(), limit.quantityBought, msLeft});
 		}
@@ -199,9 +187,7 @@ public class BuyLimitPanel extends JPanel
 
 	private void addAccountHeader(String text)
 	{
-		JLabel label = new JLabel(text);
-		label.setFont(FontManager.getRunescapeBoldFont());
-		label.setForeground(ColorScheme.BRAND_ORANGE);
+		JLabel label = boldLabel(text, ColorScheme.BRAND_ORANGE);
 		label.setBorder(BorderFactory.createEmptyBorder(8, 4, 4, 4));
 		JPanel wrap = new JPanel(new BorderLayout());
 		wrap.add(label, BorderLayout.WEST);
@@ -238,13 +224,10 @@ public class BuyLimitPanel extends JPanel
 	private List<String> optionSignature = new ArrayList<>();
 
 	/** Keep one entry per known account, preserving the current selection. */
-	private void updateViewOptions(List<BuyLimitTracker.AccountLimits> accounts)
+	private void updateViewOptions(List<AccountLimits> accounts)
 	{
 		List<String> signature = new ArrayList<>();
-		for (BuyLimitTracker.AccountLimits a : accounts)
-		{
-			signature.add(a.id() + "|" + a.name);
-		}
+		for (AccountLimits a : accounts) signature.add(a.id() + "|" + a.name);
 		if (signature.equals(optionSignature)) return;
 		optionSignature = signature;
 
@@ -256,7 +239,7 @@ public class BuyLimitPanel extends JPanel
 			viewDropdown.addItem(CURRENT);
 			viewDropdown.addItem(ALL);
 			ViewOption reselect = selected == ALL ? ALL : CURRENT;
-			for (BuyLimitTracker.AccountLimits a : accounts)
+			for (AccountLimits a : accounts)
 			{
 				ViewOption opt = new ViewOption(a.name, a.id());
 				viewDropdown.addItem(opt);
@@ -282,22 +265,8 @@ public class BuyLimitPanel extends JPanel
 		String itemName = im != null ? im.name : "Item " + itemId;
 		int buyLimit = im != null ? im.limit : 0;
 
-		JPanel row = new JPanel(new BorderLayout(8, 0))
-		{
-			@Override
-			protected void paintComponent(Graphics g)
-			{
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
-				g2.setColor(ColorScheme.DARKER_GRAY_COLOR);
-				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-				g2.setColor(ColorScheme.DARK_GRAY_COLOR);
-				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
-				g2.dispose();
-			}
-		};
-		row.setOpaque(false);
+		JPanel row = roundCard(new BorderLayout(8, 0), ColorScheme.DARK_GRAY_COLOR, 10);
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		row.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
 		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
 
@@ -318,9 +287,7 @@ public class BuyLimitPanel extends JPanel
 		center.setOpaque(false);
 
 		String shortName = itemName.length() > 22 ? itemName.substring(0, 22) + "..." : itemName;
-		JLabel nameLabel = new JLabel(shortName);
-		nameLabel.setForeground(Color.WHITE);
-		nameLabel.setFont(FontManager.getRunescapeBoldFont());
+		JLabel nameLabel = boldLabel(shortName, Color.WHITE);
 		nameLabel.setToolTipText(itemName);
 		center.add(nameLabel);
 
@@ -328,17 +295,13 @@ public class BuyLimitPanel extends JPanel
 		boolean limitReached = buyLimit > 0 && qty >= buyLimit;
 		String bought = "Bought " + QuantityFormatter.formatNumber(qty);
 		if (buyLimit > 0) bought += " / " + QuantityFormatter.formatNumber(buyLimit);
-		JLabel boughtLabel = new JLabel(bought);
-		boughtLabel.setFont(FontManager.getRunescapeSmallFont());
-		boughtLabel.setForeground(limitReached ? LIMIT_REACHED_COLOR : new Color(150, 160, 190));
+		JLabel boughtLabel = smallLabel(bought, limitReached ? LIMIT_REACHED_COLOR : new Color(150, 160, 190));
 		boughtLabel.setToolTipText(buyLimit <= 0 ? "Buy limit unknown for this item"
 				: limitReached ? "Buy limit reached"
 				: QuantityFormatter.formatNumber(buyLimit - qty) + " left to buy in this window");
 		center.add(boughtLabel);
 
-		JLabel infoLabel = new JLabel("Resets in " + timeStr);
-		infoLabel.setFont(FontManager.getRunescapeSmallFont());
-		infoLabel.setForeground(new Color(150, 160, 190));
+		JLabel infoLabel = smallLabel("Resets in " + timeStr, new Color(150, 160, 190));
 		center.add(infoLabel);
 
 		// Progress bar showing time elapsed
