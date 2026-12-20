@@ -426,18 +426,6 @@ public interface FlippingMastermindsConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(
-			keyName = "historyCommas",
-			name = "Commas in Totals",
-			description = "Put commas back in the total prices in the GE history (1,234,567 rather than 1234567)",
-			position = 4,
-			section = historySection
-	)
-	default boolean historyCommas()
-	{
-		return true;
-	}
-
 	// ── Notifications ─────────────────────────────────────────────────────────
 
 	@ConfigItem(

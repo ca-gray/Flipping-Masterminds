@@ -758,16 +758,6 @@ public class FlippingMastermindsPlugin extends Plugin
 				restoreOfferDescs();
 			});
 		}
-		else if ("historyCommas".equals(key))
-		{
-			// The game's rows go back as they were; archived rows are remade in the new style
-			GeHistoryExtender h = geHistory;
-			if (h != null) clientThread.invokeLater(() ->
-			{
-				h.removeCommas();
-				h.removeInjected();
-			});
-		}
 	}
 
 	private void scheduleAutoRefresh()
@@ -1079,7 +1069,7 @@ public class FlippingMastermindsPlugin extends Plugin
 
 		GeHistoryExtender h = geHistory;
 		if (h != null && config.extendedGeHistory()) h.tick();
-		if (h != null && config.historyCommas()) h.addCommas();
+		if (h != null) h.addCommas();
 
 		GeOfferValueExpander v = offerValues;
 		if (v != null) v.tick();

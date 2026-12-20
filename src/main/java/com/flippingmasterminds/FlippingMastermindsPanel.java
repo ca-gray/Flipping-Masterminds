@@ -669,8 +669,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 				+ "<br><b>Highest Margin:</b> most profit per item, after GE tax"
 				+ "<br><b>Highest Margin %:</b> most profit for the gp you put in"
 				+ "<br><b>Margin x Buy Limit:</b> most profit from one 4-hour buy limit"
-				+ "<br><b>Recommended:</b> margins worth 100K+ in one buy limit on items busy enough to fill them,"
-				+ "<br>&nbsp;&nbsp;&nbsp;in your own order that changes every 4 hours. Only strong picks are listed</html>");
+				+ "<br><b>Recommended:</b> margins worth flipping on items busy enough to fill them."
+				+ "<br>&nbsp;&nbsp;&nbsp;Only strong picks are listed</html>");
 		filterPanel.add(performanceDropdown, fld);
 
 		// Row 2 – Price range: lowest to highest
@@ -1897,8 +1897,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 		}
 		if (!searching && RECOMMENDED.equals(safeSelected(performanceDropdown, TOP_PERFORMERS)))
 		{
-			return "<b>No strong picks right now</b><br><br>Nothing within your filters has a margin worth 100K "
-					+ "in one buy limit on a busy enough market. Try a wider price range or a lower minimum volume.";
+			return "<b>No strong picks right now</b><br><br>Nothing within your filters is worth flipping at the "
+					+ "moment. Try a wider price range or a lower minimum volume.";
 		}
 		return "No results found.";
 	}

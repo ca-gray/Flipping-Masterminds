@@ -377,18 +377,7 @@ public class GeHistoryStoreTest
 	{
 		GeHistoryEntry e = new GeHistoryEntry(false, 1, 4, 2_000_000, 500_000, 0);
 		assertEquals("2,000,000 coins<br><col=ff9040>= 500,000 each</col>",
-				GeHistoryExtender.rewritePrices("1,250 coins<br><col=ff9040>= 125 each</col>", e, true));
-		assertEquals("2000000 coins<br><col=ff9040>= 500,000 each</col>",
-				GeHistoryExtender.rewritePrices("1250 coins<br><col=ff9040>= 125 each</col>", e, false));
-	}
-
-	@Test
-	public void addsCommasToTheGamesPriceText()
-	{
-		assertEquals("1,234,567 coins<br><col=ff9040>= 1,234 each</col>",
-				GeHistoryExtender.withCommas("1234567 coins<br><col=ff9040>= 1234 each</col>"));
-		assertEquals("999 coins", GeHistoryExtender.withCommas("999 coins"));
-		assertEquals("2,500,000 coins", GeHistoryExtender.withCommas("2,500,000 coins"));
+				GeHistoryExtender.rewritePrices("1,250 coins<br><col=ff9040>= 125 each</col>", e));
 	}
 
 	@Test
@@ -543,6 +532,57 @@ public class GeHistoryStoreTest
 	}
 
 	@Test
+	public void anOlderSaleShowsItsTaxLikeTheGamesRows()
+	{
+		String template = "3,836,152 coins<br><col=9f9f9f>(3,914,440 - 78,288)</col><br><col=ff9040>= 959,038 each</col>";
+		// Tax read from the game's row when it was saved
+		GeHistoryEntry bones = new GeHistoryEntry(false, 22124, 500, 10_134_500, 20_269, 0);
+		bones.tax = 206_500;
+		assertEquals("10,134,500 coins<br><col=9f9f9f>(10,341,000 - 206,500)</col><br><col=ff9040>= 20,269 each</col>",
+				GeHistoryExtender.rewritePrices(template, bones));
+		// Saved before the tax was kept: worked out per item, 2% rounded down
+		bones.tax = 0;
+		assertEquals(206_500, GeHistoryExtender.taxOf(bones));
+		GeHistoryEntry handles = new GeHistoryEntry(false, 24229, 4, 3_836_152, 959_038, 0);
+		assertEquals(78_288, GeHistoryExtender.taxOf(handles));
+		// A buy has no tax line, even when cloned from a sale
+		GeHistoryEntry buy = new GeHistoryEntry(true, 22124, 500, 10_000_000, 20_000, 0);
+		assertEquals("10,000,000 coins<br><col=ff9040>= 20,000 each</col>",
+				GeHistoryExtender.rewritePrices(template, buy));
+		// A sale cloned from a buy gets the game's tax line
+		assertEquals("10,134,500 coins<br><col=9f9f9f>(10,341,000 - 206,500)</col><br><col=ff9040>= 20,269 each</col>",
+				GeHistoryExtender.rewritePrices("1,250 coins<br><col=ff9040>= 125 each</col>", bones,
+						"<col=9f9f9f>(1 - 2)</col>"));
+	}
+
+	@Test
+	public void theTaxIsReadFromTheGamesRow()
+	{
+		assertEquals(78_288, GeHistoryExtender.parseTax("3,836,152 coins<br><col=9f9f9f>(3,914,440 - 78,288)</col><br>= 959,038 each"));
+		assertEquals(0, GeHistoryExtender.parseTax("372 coins"));
+	}
+
+	@Test
+	public void anOlderTradesNameShowsItsOwnQuantity()
+	{
+		assertEquals("Sapphire necklace<br>x 2,424",
+				GeHistoryExtender.rewriteName("Rune scimitar<br>x 4", "Rune scimitar", "Sapphire necklace", 2424));
+		assertEquals("Raw lobster",
+				GeHistoryExtender.rewriteName("Shark<br>x 500", "Shark", "Raw lobster", 1));
+		assertEquals("Raw lobster<br>x 5,873",
+				GeHistoryExtender.rewriteName("Shark", "Shark", "Raw lobster", 5873));
+	}
+
+	@Test
+	public void addsCommasToTheGamesPriceText()
+	{
+		assertEquals("1,234,567 coins<br><col=ff9040>= 1,234 each</col>",
+				GeHistoryExtender.withCommas("1234567 coins<br><col=ff9040>= 1234 each</col>"));
+		assertEquals("999 coins", GeHistoryExtender.withCommas("999 coins"));
+		assertEquals("2,500,000 coins", GeHistoryExtender.withCommas("2,500,000 coins"));
+	}
+
+	@Test
 	public void anOlderCopyOfAnAccountNeverOverwritesANewerOne() throws Exception
 	{
 		List<Runnable> queued = new ArrayList<>();
@@ -572,10 +612,10 @@ public class GeHistoryStoreTest
 	{
 		GeHistoryEntry four = new GeHistoryEntry(false, 1, 4, 2_000_000, 500_000, 0);
 		assertEquals("2,000,000 coins<br><col=ff9040>= 500,000 each</col>",
-				GeHistoryExtender.rewritePrices("1,250 coins", four, true));
+				GeHistoryExtender.rewritePrices("1,250 coins", four));
 		GeHistoryEntry one = new GeHistoryEntry(false, 1, 1, 9_000, 9_000, 0);
 		assertEquals("9,000 coins",
-				GeHistoryExtender.rewritePrices("1,250 coins<br><col=ff9040>= 125 each</col>", one, true));
+				GeHistoryExtender.rewritePrices("1,250 coins<br><col=ff9040>= 125 each</col>", one));
 	}
 
 	@Test

@@ -78,6 +78,18 @@ final class GeTax
 		return price;
 	}
 
+	/** As {@link #priceForNet(int, long)}, by the rules at {@code timeMillis} (0 or less is now). */
+	static long priceForNet(int itemId, long net, long timeMillis)
+	{
+		if (perItem(itemId, net, timeMillis) == 0) return net;
+		// Step up by what's still short, then back down to the lowest price that's enough
+		long price = net;
+		long left;
+		while ((left = price - perItem(itemId, price, timeMillis)) < net) price += net - left;
+		while (price > net && price - 1 - perItem(itemId, price - 1, timeMillis) >= net) price--;
+		return price;
+	}
+
 	/** What one item makes when bought at {@code buy} and sold at {@code sell}, after the tax. */
 	static long margin(int itemId, long buy, long sell)
 	{

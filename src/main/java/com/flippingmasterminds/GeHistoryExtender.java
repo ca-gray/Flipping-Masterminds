@@ -1081,7 +1081,9 @@ class GeHistoryExtender
 		long[] prices = parsePrices(price.getText(), qty);
 		if (prices == null) return null;
 
-		return new GeHistoryEntry(buy, itemId, qty, prices[0], prices[1], 0);
+		GeHistoryEntry e = new GeHistoryEntry(buy, itemId, qty, prices[0], prices[1], 0);
+		if (!buy) e.tax = parseTax(price.getText());
+		return e;
 	}
 
 	/** @return {total, each} parsed from the price text, or null */
@@ -1124,6 +1126,16 @@ class GeHistoryExtender
 		int bottom = nativeScrollHeight;
 		createDivider(list);
 		layoutDivider(list, rowTop() + n * pitch, true);
+		String bracketLine = null;
+		for (int r = 0; r < n && bracketLine == null; r++)
+		{
+			String priceText = kids[r * WIDGETS_PER_ROW + PRICE_IDX].getText();
+			if (priceText == null) continue;
+			for (String line : priceText.split("<br>"))
+			{
+				if (Text.removeTags(line).trim().startsWith("(")) bracketLine = line;
+			}
+		}
 		for (int m = 0; m < archive.size(); m++)
 		{
 			GeHistoryEntry entry = archive.get(m);
@@ -1161,11 +1173,11 @@ class GeHistoryExtender
 					}
 					else if (j == PRICE_IDX)
 					{
-						text = rewritePrices(text, entry, config.historyCommas());
+						text = rewritePrices(text, entry, bracketLine);
 					}
 					else if (!templateName.isEmpty() && text.contains(templateName))
 					{
-						text = text.replace(templateName, newName);
+						text = rewriteName(text, templateName, newName, entry.quantity);
 					}
 					dst.setText(text);
 				}
@@ -1224,34 +1236,91 @@ class GeHistoryExtender
 		return best;
 	}
 
+	/** The "x 4" under a name, with the line break before it. */
+	private static final Pattern QUANTITY_LINE = Pattern.compile("<br>\\s*x\\s*\\d[\\d,]*");
+
 	/**
-	 * Swap the numbers in the price text, leaving tags and wording untouched. The total has
-	 * commas only with {@code commas}, matching how the game's own rows look; "each" always has them.
+	 * The name text with the template's item and quantity swapped for the trade's: the game
+	 * shows "x N" under the name only for more than one item.
 	 */
-	static String rewritePrices(String raw, GeHistoryEntry entry, boolean commas)
+	static String rewriteName(String raw, String templateName, String newName, int quantity)
 	{
-		boolean[] hasEach = {false};
-		// "each" may follow in the same text run or after a tag.
-		String text = TaggedText.replace(raw, NUMBER, (m, after) ->
+		String text = QUANTITY_LINE.matcher(raw.replace(templateName, newName)).replaceAll("");
+		return quantity > 1 ? text + "<br>x " + QuantityFormatter.formatNumber(quantity) : text;
+	}
+
+	/** Swap the numbers in the price text, leaving tags and wording untouched. */
+	static String rewritePrices(String raw, GeHistoryEntry entry)
+	{
+		return rewritePrices(raw, entry, null);
+	}
+
+	/**
+	 * Swap the numbers in the price text, leaving tags and wording untouched. The game writes
+	 * up to three lines: the total, "(before tax - tax)" on a sale, and "= X each" for more
+	 * than one item. Lines the trade doesn't have are dropped; {@code bracketLine}, a sale's
+	 * tax line from the game's rows, is the pattern for one the template lacks.
+	 */
+	static String rewritePrices(String raw, GeHistoryEntry entry, String bracketLine)
+	{
+		long tax = taxOf(entry);
+		String main = null, bracket = null, each = null;
+		for (String line : raw.split("<br>"))
 		{
-			if (EACH_AFTER.matcher(Text.removeTags(after)).find())
-			{
-				hasEach[0] = true;
-				return QuantityFormatter.formatNumber(entry.each);
-			}
-			return commas ? QuantityFormatter.formatNumber(entry.total) : Long.toString(entry.total);
-		});
-		// The game shows "= X each" only for more than one item: add it, or drop the template's.
-		if (entry.quantity > 1 && !hasEach[0])
-		{
-			text += "<br><col=" + EACH_COLOR + ">= " + QuantityFormatter.formatNumber(entry.each) + " each</col>";
+			String plain = Text.removeTags(line).trim();
+			if (plain.startsWith("(")) bracket = line;
+			else if (plain.contains("each")) each = line;
+			else if (main == null) main = line;
 		}
-		else if (entry.quantity <= 1 && hasEach[0])
+		if (bracket == null) bracket = bracketLine;
+
+		StringBuilder text = new StringBuilder();
+		if (main != null) text.append(TaggedText.replace(main, NUMBER,
+				(m, after) -> QuantityFormatter.formatNumber(entry.total)));
+		if (!entry.buy && tax > 0 && bracket != null)
 		{
-			int br = text.indexOf("<br>");
-			if (br >= 0) text = text.substring(0, br);
+			int[] n = {0};
+			text.append("<br>").append(TaggedText.replace(bracket, NUMBER, (m, after) ->
+					QuantityFormatter.formatNumber(n[0]++ == 0 ? entry.total + tax : tax)));
 		}
-		return text;
+		if (entry.quantity > 1)
+		{
+			String eachText = QuantityFormatter.formatNumber(entry.each);
+			text.append("<br>").append(each != null
+					? TaggedText.replace(each, NUMBER, (m, after) -> eachText)
+					: "<col=" + EACH_COLOR + ">= " + eachText + " each</col>");
+		}
+		return text.toString();
+	}
+
+	/** The "(before tax - tax)" line of a sale in the game's price text. */
+	private static final Pattern TAX_BRACKET = Pattern.compile("\\(\\s*([\\d,]+)\\s*-\\s*([\\d,]+)\\s*\\)");
+
+	/** The tax the game shows in a sale's price text, or 0 if it shows none. */
+	static long parseTax(String rawText)
+	{
+		Matcher m = TAX_BRACKET.matcher(Text.removeTags(nullToEmpty(rawText).replace("<br>", " ")));
+		if (!m.find()) return 0;
+		try
+		{
+			return Long.parseLong(m.group(2).replace(",", ""));
+		}
+		catch (NumberFormatException e)
+		{
+			return 0;
+		}
+	}
+
+	/**
+	 * The tax taken off a sale: as the game showed it, or for trades saved without it,
+	 * worked out from the price each by the rules on the day it sold.
+	 */
+	static long taxOf(GeHistoryEntry e)
+	{
+		if (e.buy) return 0;
+		if (e.tax > 0) return e.tax;
+		long price = GeTax.priceForNet(e.itemId, e.each, e.timestamp);
+		return e.quantity * GeTax.perItem(e.itemId, price, e.timestamp);
 	}
 
 	/** The price text with commas in every number: "1234567 coins" becomes "1,234,567 coins". */
@@ -1276,8 +1345,8 @@ class GeHistoryExtender
 	private final Map<Widget, String[]> commaTexts = new IdentityHashMap<>();
 
 	/**
-	 * Called every client tick while "Commas in Totals" is on: put commas in the game's own
-	 * rows, which Jagex shows without them. Archived rows get them when they're made.
+	 * Called every client tick: put commas in the game's own rows, which Jagex shows
+	 * without them. Archived rows get them when they're made.
 	 */
 	void addCommas()
 	{
@@ -1305,7 +1374,7 @@ class GeHistoryExtender
 		}
 	}
 
-	/** Put the game's rows back as the game wrote them, when "Commas in Totals" is turned off. */
+	/** Put the game's rows back as the game wrote them, when the plugin stops. */
 	void removeCommas()
 	{
 		for (Map.Entry<Widget, String[]> e : commaTexts.entrySet())

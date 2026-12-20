@@ -20,6 +20,8 @@ final class WhatsNew
 	static final int VERSION = 1;
 
 	static final String TITLE = "What's new";
+	/** The release these lines are for, as shown in the window's heading. */
+	static final String RELEASE = "4.0";
 
 	/** One short line each, most important first. */
 	static final String[] LINES = {
@@ -110,7 +112,7 @@ final class WhatsNew
 		content.setBackground(ColorScheme.DARK_GRAY_COLOR);
 		content.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
 
-		JLabel heading = new JLabel("What's new in Flipping Masterminds");
+		JLabel heading = new JLabel("What's new in Flipping Masterminds " + RELEASE);
 		heading.setFont(FontManager.getRunescapeBoldFont());
 		heading.setForeground(new Color(214, 178, 100));
 		heading.setAlignmentX(Component.LEFT_ALIGNMENT);

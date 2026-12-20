@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 class GEDataSender
 {
 	static final String API_BASE_URL = "https://api.flippingmasterminds.net";
-	static final String PLUGIN_VERSION = "3.2";
+	static final String PLUGIN_VERSION = "4.0";
 
 	private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
 
