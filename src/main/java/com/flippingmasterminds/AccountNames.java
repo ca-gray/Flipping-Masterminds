@@ -1,10 +1,8 @@
 package com.flippingmasterminds;
 
 import com.flippingmasterminds.FlipTracker.Data;
-
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * Character names as {@link FlipTracker} matches them to ledgers: the same whatever their case

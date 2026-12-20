@@ -1,24 +1,17 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
 import javax.swing.border.Border;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.TableCellEditor;
-import javax.swing.table.TableCellRenderer;
+import javax.swing.event.*;
+import javax.swing.table.*;
 import java.awt.*;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.IntFunction;
+import static com.flippingmasterminds.ProfitStyle.onChange;
 
 /**
  * The import's unsold stock step: every unsold item of every import, with a box for how many
@@ -210,26 +203,7 @@ final class FuStockList
 		bar.add(sort);
 		panel.add(bar, BorderLayout.NORTH);
 
-		search.getDocument().addDocumentListener(new DocumentListener()
-		{
-			@Override
-			public void insertUpdate(DocumentEvent e)
-			{
-				update();
-			}
-
-			@Override
-			public void removeUpdate(DocumentEvent e)
-			{
-				update();
-			}
-
-			@Override
-			public void changedUpdate(DocumentEvent e)
-			{
-				update();
-			}
-		});
+		onChange(search, this::update);
 		// Enter in the search box searches, rather than pressing Import
 		search.addActionListener(e -> update());
 		sort.addActionListener(e -> update());

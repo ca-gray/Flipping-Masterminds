@@ -1,24 +1,15 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-
+import net.runelite.client.ui.*;
 import javax.swing.JComponent;
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FontMetrics;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import java.awt.*;
+import java.awt.event.*;
 import java.awt.geom.Path2D;
-import java.time.Instant;
-import java.time.ZoneId;
+import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Locale;
+import java.util.List;
+import com.flippingmasterminds.PriceGraphs.Series;
 
 /**
  * An item's price over the Market tab's time range, drawn in place of its card's figures: the
@@ -36,7 +27,7 @@ class PriceGraphView extends JComponent
 	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
 
 	private final String rangeLabel;
-	private PriceGraphs.Series series;
+	private Series series;
 	/** "Loading graph", "Couldn't load the graph"; null once there are points to draw. */
 	private String message = "Loading graph...";
 	private int hoverX = -1;
@@ -69,14 +60,14 @@ class PriceGraphView extends JComponent
 	}
 
 	/** Show a fetched graph, or null if it couldn't be fetched. */
-	void setSeries(PriceGraphs.Series series)
+	void setSeries(Series series)
 	{
 		this.series = series;
 		message = series == null ? "Couldn't load the graph" : hasPrices(series) ? null : "No trades in this range";
 		repaint();
 	}
 
-	private static boolean hasPrices(PriceGraphs.Series s)
+	private static boolean hasPrices(Series s)
 	{
 		for (PriceGraphs.Point p : s.points)
 		{

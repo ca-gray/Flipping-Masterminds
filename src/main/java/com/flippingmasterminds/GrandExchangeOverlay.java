@@ -1,25 +1,21 @@
 package com.flippingmasterminds;
 
-import net.runelite.api.Client;
-import net.runelite.api.GrandExchangeOffer;
-import net.runelite.api.GrandExchangeOfferState;
+import net.runelite.api.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.*;
 import net.runelite.client.ui.FontManager;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.tooltip.Tooltip;
-import net.runelite.client.ui.overlay.tooltip.TooltipManager;
+import net.runelite.client.ui.overlay.*;
+import net.runelite.client.ui.overlay.tooltip.*;
 import net.runelite.client.util.Text;
-
 import javax.inject.Inject;
 import java.awt.*;
 import java.awt.geom.Line2D;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import com.flippingmasterminds.PriceAge.Freshness;
 
 public class GrandExchangeOverlay extends Overlay
 {
@@ -68,10 +64,7 @@ public class GrandExchangeOverlay extends Overlay
 		if (config.geOverlay() && wikiPrices) renderHighlights(graphics);
 		// Over the highlights, so their tint doesn't dull the text
 		boolean graphs = config.geSlotGraphs() && wikiPrices;
-		if (config.geSlotTimers() || graphs)
-		{
-			renderSlotTimers(graphics, config.geSlotTimers(), graphs, geWindow.getBounds());
-		}
+		if (config.geSlotTimers() || graphs) renderSlotTimers(graphics, config.geSlotTimers(), graphs, geWindow.getBounds());
 		return null;
 	}
 
@@ -96,10 +89,7 @@ public class GrandExchangeOverlay extends Overlay
 
 			// Only offers still open: a finished or cancelled one has nothing left to compete for.
 			GrandExchangeOfferState state = offer.getState();
-			if (state != GrandExchangeOfferState.BUYING && state != GrandExchangeOfferState.SELLING)
-			{
-				continue;
-			}
+			if (state != GrandExchangeOfferState.BUYING && state != GrandExchangeOfferState.SELLING) continue;
 
 			boolean isBuy   = state == GrandExchangeOfferState.BUYING;
 			int itemId      = offer.getItemId();
@@ -232,7 +222,7 @@ public class GrandExchangeOverlay extends Overlay
 			long volume = plugin.getDayVolume().getOrDefault(itemId, 0L);
 			long staleAfter = PriceAge.staleAfter(volume, limit);
 			double fill = Math.min(1.0, age / (double) staleAfter);
-			PriceAge.Freshness fresh = PriceAge.of(age, volume, limit);
+			Freshness fresh = PriceAge.of(age, volume, limit);
 			// The face is centred on the title's line; its button sits just above
 			int y = line.centreY - CLOCK_SIZE / 2;
 			if (gameTooltip != null && gameTooltip.intersects(x - 1, y - BUTTON_HEIGHT - 1, CLOCK_SIZE + 2,
@@ -264,9 +254,9 @@ public class GrandExchangeOverlay extends Overlay
 	}
 
 	/** When each item's graph was last asked for, so a failed fetch isn't retried every frame. */
-	private final Map<Integer, Long> graphAsked = new java.util.concurrent.ConcurrentHashMap<>();
+	private final Map<Integer, Long> graphAsked = new ConcurrentHashMap<>();
 	/** Items whose last fetch failed, until they're asked for again. */
-	private final java.util.Set<Integer> graphFailed = java.util.concurrent.ConcurrentHashMap.newKeySet();
+	private final Set<Integer> graphFailed = ConcurrentHashMap.newKeySet();
 	private static final long GRAPH_RETRY_MS = 60_000;
 
 	/**
@@ -333,7 +323,7 @@ public class GrandExchangeOverlay extends Overlay
 	 * "Last traded 12m ago" / "Recent: this item usually trades every 3m" /
 	 * "The stopwatch fills in 1h 25m if nothing trades. Full means check your price".
 	 */
-	static String clockTip(boolean tradedYet, long ageSec, long gapSec, long staleAfterSec, PriceAge.Freshness fresh)
+	static String clockTip(boolean tradedYet, long ageSec, long gapSec, long staleAfterSec, Freshness fresh)
 	{
 		String ago = ageSec < 60 ? "under a minute" : ProfitPanel.formatDuration(ageSec * 1000);
 		String status = fresh.label.substring(0, 1).toUpperCase() + fresh.label.substring(1);
@@ -461,7 +451,7 @@ public class GrandExchangeOverlay extends Overlay
 	private static final Color STALE = new Color(0xFF3030);
 
 	/** In the game's own colours: bright green, yellow, orange and red. */
-	private static Color freshnessColor(PriceAge.Freshness fresh)
+	private static Color freshnessColor(Freshness fresh)
 	{
 		switch (fresh)
 		{
@@ -481,14 +471,10 @@ public class GrandExchangeOverlay extends Overlay
 			String text = Text.removeTags(w.getText()).trim();
 			if (text.equalsIgnoreCase("Buy") || text.equalsIgnoreCase("Sell")) return w;
 		}
-		for (Widget[] kids : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
+		for (Widget k : Widgets.children(w))
 		{
-			if (kids == null) continue;
-			for (Widget k : kids)
-			{
-				Widget found = findTitle(k, depth - 1);
-				if (found != null) return found;
-			}
+			Widget found = findTitle(k, depth - 1);
+			if (found != null) return found;
 		}
 		return null;
 	}
@@ -596,14 +582,7 @@ public class GrandExchangeOverlay extends Overlay
 		{
 			best = new Rectangle(b);
 		}
-		for (Widget[] kids : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
-		{
-			if (kids == null) continue;
-			for (Widget k : kids)
-			{
-				best = findBar(k, slot, depth - 1, best);
-			}
-		}
+		for (Widget k : Widgets.children(w)) best = findBar(k, slot, depth - 1, best);
 		return best;
 	}
 

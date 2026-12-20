@@ -4,16 +4,9 @@ import com.flippingmasterminds.FlipTracker.Data;
 import com.flippingmasterminds.FlipTracker.Flip;
 import com.flippingmasterminds.FlipTracker.Lot;
 import com.flippingmasterminds.FlipTracker.SlotProgress;
+import java.util.*;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.Objects;
-
-import static com.flippingmasterminds.FlipTracker.CLOCK_TRUST_MS;
-import static com.flippingmasterminds.FlipTracker.FLIP_STOCK_MS;
+import static com.flippingmasterminds.FlipTracker.*;
 
 /**
  * The rules {@link FlipTracker} keeps a ledger by: how one read from file is made whole, how a

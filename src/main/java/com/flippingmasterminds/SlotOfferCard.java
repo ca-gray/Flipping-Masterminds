@@ -1,11 +1,11 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.*;
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
 import java.awt.*;
+
+import static com.flippingmasterminds.ProfitStyle.*;
 
 /**
  * Under a Market card in the GE slots list, your own offer for that item and how it sits against
@@ -44,8 +44,8 @@ final class SlotOfferCard
 
 		long market = o.buy ? latestLow : latestHigh;
 		JLabel compare = o.status == SlotOffer.Status.OPEN && market > 0
-				? label(GrandExchangeOverlay.marginText(o.price, market), GrandExchangeOverlay.marginColor(o.buy, o.price, market))
-				: label("", CAPTION);
+				? smallLabel(GrandExchangeOverlay.marginText(o.price, market), GrandExchangeOverlay.marginColor(o.buy, o.price, market))
+				: smallLabel("", CAPTION);
 		if (market > 0 && o.status == SlotOffer.Status.OPEN)
 		{
 			compare.setToolTipText("Your price " + QuantityFormatter.formatNumber(o.price) + " against the latest "
@@ -58,13 +58,13 @@ final class SlotOfferCard
 		box.add(Box.createVerticalStrut(3));
 		box.add(new Progress(o));
 		box.add(Box.createVerticalStrut(2));
-		box.add(line(label(progressText(o), CAPTION), null));
+		box.add(line(smallLabel(progressText(o), CAPTION), null));
 
 		if (o.status == SlotOffer.Status.OPEN && o.lastActivity > 0)
 		{
 			long age = Math.max(0, nowMs - o.lastActivity) / 1000;
 			Color c = PriceAge.of(age, dayVolume, limit).color;
-			box.add(line(label(activityText(o.traded > 0, age), c), null));
+			box.add(line(smallLabel(activityText(o.traded > 0, age), c), null));
 		}
 
 		// A finished or cancelled sale has left the Profit tab's stock (its flip shows what it made),
@@ -74,8 +74,8 @@ final class SlotOfferCard
 		if (each != null)
 		{
 			Color c = each > 0 ? GAIN : each < 0 ? LOSS : TEXT;
-			JLabel profit = label(ProfitFormat.signedGp(each) + " each", c);
-			JLabel all = label(ProfitFormat.signedGp(each * o.total) + " in all", c);
+			JLabel profit = smallLabel(ProfitFormat.signedGp(each) + " each", c);
+			JLabel all = smallLabel(ProfitFormat.signedGp(each * o.total) + " in all", c);
 			String tip = o.buy
 					? "Bought at your price and sold at the latest insta-buy " + QuantityFormatter.formatNumber(latestHigh)
 					+ ", after GE tax, for all " + QuantityFormatter.formatNumber(o.total)
@@ -84,13 +84,10 @@ final class SlotOfferCard
 			profit.setToolTipText(tip);
 			all.setToolTipText(tip);
 			box.add(Box.createVerticalStrut(2));
-			box.add(line(label(o.buy ? "If sold now" : "Against what you paid", CAPTION), profit));
+			box.add(line(smallLabel(o.buy ? "If sold now" : "Against what you paid", CAPTION), profit));
 			box.add(line(new JLabel(), all));
 		}
-		else if (!o.buy && worth)
-		{
-			box.add(line(label("What you paid isn't known", CAPTION), null));
-		}
+		else if (!o.buy && worth) box.add(line(smallLabel("What you paid isn't known", CAPTION), null));
 		return box;
 	}
 
@@ -205,21 +202,7 @@ final class SlotOfferCard
 		return p;
 	}
 
-	private static JLabel label(String text, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(color);
-		return l;
-	}
 
-	private static JLabel boldLabel(String text, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeBoldFont());
-		l.setForeground(color);
-		return l;
-	}
 
 	/** A thin bar filled as far as the offer has got, in the GE's own progress colours. */
 	private static final class Progress extends JComponent

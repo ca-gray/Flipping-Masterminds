@@ -1,13 +1,12 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
-
 import javax.swing.*;
 import java.awt.*;
 import java.util.Locale;
-
 import com.flippingmasterminds.ProfitWidgets.FitHeightPanel;
 import com.flippingmasterminds.ProfitWidgets.WrapLayout;
+import java.awt.geom.RoundRectangle2D;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -31,7 +30,7 @@ final class ProfitCardParts
 			this.accent = accent;
 			setOpaque(false);
 			setBorder(BorderFactory.createEmptyBorder(7, 9, 7, 4));
-			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			setCursor(HAND);
 		}
 
 		@Override
@@ -52,12 +51,10 @@ final class ProfitCardParts
 		protected void paintComponent(Graphics g)
 		{
 			paintCard(this, g, hovered);
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			// Narrows the clip rather than replacing it: a card scrolled up under the header must
 			// not paint its strip over the header, which doesn't repaint as the list scrolls
-			g2.clip(new java.awt.geom.RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 10, 10));
+			g2.clip(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 10, 10));
 			g2.setColor(accent);
 			g2.fillRect(0, 0, 3, getHeight());
 			g2.dispose();
@@ -85,9 +82,7 @@ final class ProfitCardParts
 		@Override
 		protected void paintComponent(Graphics g)
 		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			g2.setColor(row.hovered ? Color.WHITE : Color.GRAY);
 			g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 			int cx = getWidth() / 2;
@@ -186,9 +181,7 @@ final class ProfitCardParts
 		@Override
 		protected void paintComponent(Graphics g)
 		{
-			Graphics2D g2 = (Graphics2D) g.create();
-			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+			Graphics2D g2 = smooth(g);
 			g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 40));
 			g2.fillRoundRect(0, 1, getWidth() - 1, getHeight() - 2, 6, 6);
 			g2.setColor(color);
@@ -388,10 +381,7 @@ final class ProfitCardParts
 			// Wraps onto a second line when the buttons don't fit the panel's width
 			JPanel row = new FitHeightPanel(new WrapLayout(FlowLayout.CENTER, 6, 4));
 			row.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-			for (JComponent b : buttons)
-			{
-				row.add(b);
-			}
+			for (JComponent b : buttons) row.add(b);
 			panel.add(row);
 			return this;
 		}

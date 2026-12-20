@@ -1,7 +1,6 @@
 package com.flippingmasterminds;
 
 import com.google.common.collect.ImmutableSet;
-
 import java.util.Set;
 
 /**

@@ -2,20 +2,12 @@ package com.flippingmasterminds;
 
 import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.JsonAdapter;
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
-import com.google.gson.stream.JsonWriter;
-import net.runelite.api.Client;
-import net.runelite.api.WorldType;
+import com.google.gson.stream.*;
+import net.runelite.api.*;
 import net.runelite.client.config.RuneScapeProfileType;
-
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**

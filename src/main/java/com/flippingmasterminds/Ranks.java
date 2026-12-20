@@ -1,12 +1,9 @@
 package com.flippingmasterminds;
 
 import java.awt.Color;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
+import com.flippingmasterminds.FlipTracker.Flip;
 
 /**
  * The Flipping Masterminds ranks a player has earned from their own flips. A play rank comes
@@ -96,11 +93,11 @@ final class Ranks
 	 * moment holding the most profit is taken first, then the next from the flips left, so each
 	 * flip is in one play only. A flip whose buy time isn't known is a play of its own.
 	 */
-	static List<Long> playProfits(List<FlipTracker.Flip> flips)
+	static List<Long> playProfits(List<Flip> flips)
 	{
-		Map<String, List<FlipTracker.Flip>> byItem = new HashMap<>();
+		Map<String, List<Flip>> byItem = new HashMap<>();
 		List<Long> out = new ArrayList<>();
-		for (FlipTracker.Flip f : flips)
+		for (Flip f : flips)
 		{
 			if (!f.matched()) continue;
 			if (f.buyTime <= 0 || f.sellTime <= 0 || f.linked != null)
@@ -110,13 +107,13 @@ final class Ranks
 			}
 			byItem.computeIfAbsent(f.account + ":" + f.market() + ":" + f.itemId, k -> new ArrayList<>()).add(f);
 		}
-		for (List<FlipTracker.Flip> item : byItem.values())
+		for (List<Flip> item : byItem.values())
 		{
 			// Runs of flips whose holding times overlap; flips in different runs were never held together
 			item.sort(Comparator.comparingLong(f -> f.buyTime));
-			List<FlipTracker.Flip> run = new ArrayList<>();
+			List<Flip> run = new ArrayList<>();
 			long runEnd = Long.MIN_VALUE;
-			for (FlipTracker.Flip f : item)
+			for (Flip f : item)
 			{
 				if (!run.isEmpty() && f.buyTime > runEnd)
 				{
@@ -132,15 +129,15 @@ final class Ranks
 	}
 
 	/** When a flip was sold, never before it was bought. */
-	private static long sold(FlipTracker.Flip f)
+	private static long sold(Flip f)
 	{
 		return Math.max(f.buyTime, f.sellTime);
 	}
 
 	/** Split a run of overlapping flips into plays, the most profitable moment first. */
-	private static void addPlays(List<FlipTracker.Flip> run, List<Long> out)
+	private static void addPlays(List<Flip> run, List<Long> out)
 	{
-		List<FlipTracker.Flip> left = new ArrayList<>(run);
+		List<Flip> left = new ArrayList<>(run);
 		while (!left.isEmpty())
 		{
 			// Sweep the buys and sales in time order. The most profit is held just after some buy;
@@ -149,11 +146,11 @@ final class Ranks
 			long[][] events = new long[n * 2][];
 			for (int i = 0; i < n; i++)
 			{
-				FlipTracker.Flip f = left.get(i);
+				Flip f = left.get(i);
 				events[i * 2] = new long[]{f.buyTime, 0, f.profit()};
 				events[i * 2 + 1] = new long[]{sold(f), 1, -f.profit()};
 			}
-			java.util.Arrays.sort(events, Comparator.<long[]>comparingLong(e -> e[0]).thenComparingLong(e -> e[1]));
+			Arrays.sort(events, Comparator.<long[]>comparingLong(e -> e[0]).thenComparingLong(e -> e[1]));
 			long sum = 0;
 			long bestAt = 0;
 			long bestSum = Long.MIN_VALUE;

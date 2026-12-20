@@ -1,11 +1,9 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.util.Filepath;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import com.flippingmasterminds.AccountFiles.Stamp;
 
 /**
  * {@link FlipTracker}'s writes of the ledger files, and what it knows of each file: as this
@@ -33,9 +31,9 @@ final class LedgerSaves
 	private final Map<Long, Long> savesWritten = new HashMap<>();
 	/** Each account's ledger file as this client last read or wrote it, and its stamp then. */
 	private final Map<Long, Filepath> fileOf = new ConcurrentHashMap<>();
-	private final Map<Long, AccountFiles.Stamp> seen = new ConcurrentHashMap<>();
+	private final Map<Long, Stamp> seen = new ConcurrentHashMap<>();
 	/** Each account's ledger file's stamp when this client last wrote it. */
-	private final Map<Long, AccountFiles.Stamp> wrote = new ConcurrentHashMap<>();
+	private final Map<Long, Stamp> wrote = new ConcurrentHashMap<>();
 
 	LedgerSaves(Filepath directory, AccountFiles files)
 	{
@@ -50,19 +48,19 @@ final class LedgerSaves
 	}
 
 	/** The account's ledger file's stamp when this client last read or wrote it; null if none. */
-	AccountFiles.Stamp seen(long hash)
+	Stamp seen(long hash)
 	{
 		return seen.get(hash);
 	}
 
 	/** The account's ledger file's stamp when this client last wrote it; null if none. */
-	AccountFiles.Stamp wrote(long hash)
+	Stamp wrote(long hash)
 	{
 		return wrote.get(hash);
 	}
 
 	/** Note an account's ledger file and its stamp, as this client read or wrote it. */
-	void remember(long hash, Filepath file, AccountFiles.Stamp stamp, boolean written)
+	void remember(long hash, Filepath file, Stamp stamp, boolean written)
 	{
 		fileOf.put(hash, file);
 		if (stamp != null) seen.put(hash, stamp);
@@ -86,7 +84,7 @@ final class LedgerSaves
 	boolean changedElsewhere(long hash)
 	{
 		if (directory == null) return false;
-		AccountFiles.Stamp stamp = AccountFiles.stamp(fileOf.get(hash));
+		Stamp stamp = AccountFiles.stamp(fileOf.get(hash));
 		if (stamp == null) stamp = AccountFiles.stamp(files.find(hash));
 		return !Objects.equals(stamp, seen.get(hash));
 	}

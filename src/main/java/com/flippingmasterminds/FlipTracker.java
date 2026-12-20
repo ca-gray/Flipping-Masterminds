@@ -4,27 +4,14 @@ import com.flippingmasterminds.FlipMatching.OtherLot;
 import com.flippingmasterminds.LedgerSaves.Saved;
 import com.google.gson.Gson;
 import lombok.extern.slf4j.Slf4j;
-
 import net.runelite.client.util.Filepath;
-
-import java.io.IOException;
-import java.io.Reader;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Iterator;
+import java.io.*;
+import java.util.*;
 import java.util.List;
-import java.util.Locale;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.function.IntFunction;
-import java.util.function.LongSupplier;
-import java.util.function.Predicate;
+import java.util.concurrent.*;
+import java.util.function.*;
+import com.flippingmasterminds.AccountFiles.Stamp;
+import com.flippingmasterminds.FuImport.Account;
 
 /**
  * Per-account ledger of the player's GE trades, used to work out flip profit.
@@ -529,7 +516,7 @@ class FlipTracker
 	private LongSupplier clock = System::currentTimeMillis;
 	/** Other accounts' ledgers, read for viewing only, and each file's stamp when read. */
 	private final Map<Long, Data> others = new HashMap<>();
-	private final Map<Long, AccountFiles.Stamp> othersRead = new HashMap<>();
+	private final Map<Long, Stamp> othersRead = new HashMap<>();
 	/** What this client knows of each ledger file, and its writes of them. */
 	private final LedgerSaves saves;
 	/**
@@ -555,7 +542,7 @@ class FlipTracker
 	private int writing;
 	/** While blocked: when its file was last tried, and how it looked then, so it isn't tried on every trade. */
 	private long unreadTried;
-	private AccountFiles.Stamp unreadStamp;
+	private Stamp unreadStamp;
 	private HistoryUpdate historyUpdate;
 	/** The economy whose GE history {@link #historyUpdate} is of. */
 	private Market historyUpdateMarket;
@@ -644,10 +631,7 @@ class FlipTracker
 		boolean save;
 		synchronized (this)
 		{
-			if (hash != accountHash || data == null || name.equals(data.accountName))
-			{
-				save = false;
-			}
+			if (hash != accountHash || data == null || name.equals(data.accountName)) save = false;
 			else
 			{
 				// A name change: the old name is kept, and the file takes the new one when saved
@@ -683,30 +667,6 @@ class FlipTracker
 	}
 
 	/**
-	 * Every economy with flips, stock or archived totals in any of the player's ledgers, in the
-	 * order of {@link Market#known()}. Reads the other accounts' ledgers, so not for the Swing thread.
-	 */
-	synchronized List<Market> marketsWithData()
-	{
-		listing = null;
-		List<Data> ledgers = new ArrayList<>();
-		if (data != null) ledgers.add(data);
-		for (Map.Entry<Long, Filepath> e : savedAccounts().entrySet())
-		{
-			long hash = e.getKey();
-			if (data != null && hash == accountHash) continue;
-			Data d = readOther(hash, e.getValue());
-			if (d != null) ledgers.add(d);
-		}
-		// Ledgers whose save is waiting aren't always in the folder
-		for (Map.Entry<Long, Data> e : pendingSaves.entrySet())
-		{
-			if (!ledgers.contains(e.getValue())) ledgers.add(e.getValue());
-		}
-		return LedgerViews.markets(ledgers);
-	}
-
-	/**
 	 * The accounts with a ledger file in the data folder, and their files. The folder is listed
 	 * once per call into the tracker: each call that can need it starts by clearing {@link #listing}.
 	 */
@@ -737,7 +697,7 @@ class FlipTracker
 		Data pending = pendingSaves.get(hash);
 		if (pending != null) return pending;
 		if (file == null || !file.exists()) return null;
-		AccountFiles.Stamp stamp = AccountFiles.stamp(file);
+		Stamp stamp = AccountFiles.stamp(file);
 		if (!fresh && stamp != null && stamp.equals(othersRead.get(hash)) && others.containsKey(hash)) return others.get(hash);
 		try (Reader reader = file.openReader())
 		{
@@ -760,13 +720,7 @@ class FlipTracker
 	void preload(long hash)
 	{
 		if (hash == -1) return;
-		try
-		{
-			ioExecutor.execute(() -> ensureAccount(hash));
-		}
-		catch (RejectedExecutionException ignored)
-		{
-		}
+		Tasks.run(ioExecutor, () -> ensureAccount(hash));
 	}
 
 	/**
@@ -895,7 +849,7 @@ class FlipTracker
 	{
 		listing = null;
 		long now = System.currentTimeMillis();
-		AccountFiles.Stamp stamp = AccountFiles.stamp(savedAccounts().get(accountHash));
+		Stamp stamp = AccountFiles.stamp(savedAccounts().get(accountHash));
 		if (stamp != null && stamp.equals(unreadStamp) && now - unreadTried >= 0 && now - unreadTried < RETRY_UNREAD_MS) return false;
 		unreadTried = now;
 		unreadStamp = stamp;
@@ -925,7 +879,7 @@ class FlipTracker
 	private Data readOwn(long hash, boolean retry)
 	{
 		Filepath file = directory != null ? savedAccounts().get(hash) : null;
-		AccountFiles.Stamp stamp = AccountFiles.stamp(file);
+		Stamp stamp = AccountFiles.stamp(file);
 		Data d;
 		try
 		{
@@ -954,7 +908,7 @@ class FlipTracker
 	{
 		if (data != null && hash == accountHash) return false;
 		listing = null;
-		AccountFiles.Stamp stamp = AccountFiles.stamp(savedAccounts().get(hash));
+		Stamp stamp = AccountFiles.stamp(savedAccounts().get(hash));
 		if (stamp == null || stamp.equals(saves.wrote(hash))) return false;
 		return System.currentTimeMillis() - stamp.time < LIVE_MS;
 	}
@@ -988,10 +942,7 @@ class FlipTracker
 				lot.time = time;
 				data.lots.add(lot);
 			}
-			else
-			{
-				recordSale(market, itemId, quantity, total, time, true);
-			}
+			else recordSale(market, itemId, quantity, total, time, true);
 		}
 		changed(true);
 	}
@@ -1237,14 +1188,11 @@ class FlipTracker
 	{
 		boolean written = saves.store(account, d.accountName, gson.toJson(d), ++savesStarted, false) == Saved.WRITTEN;
 		Filepath file = saves.fileOf(account);
-		AccountFiles.Stamp stamp = written && file != null ? saves.seen(account) : null;
+		Stamp stamp = written && file != null ? saves.seen(account) : null;
 		if (stamp != null) othersRead.put(account, stamp);
 		else othersRead.remove(account);
 		if (written && listing != null && file != null) listing.put(account, file);
-		if (written)
-		{
-			pendingSaves.remove(account);
-		}
+		if (written) pendingSaves.remove(account);
 		else
 		{
 			log.warn("Could not save the flip ledger of {}; it is kept and tried again", account);
@@ -1524,7 +1472,7 @@ class FlipTracker
 	private List<OtherLot> stockOthers(long account, Data d, Flip sale)
 	{
 		// The logged-in account as it is in memory, which may be newer than its file
-		java.util.function.BiFunction<Long, Filepath, Data> read =
+		BiFunction<Long, Filepath, Data> read =
 				(hash, file) -> data != null && hash == accountHash ? data : readOther(hash, file);
 		return ClaimSettlement.otherStock(account, d, savedAccounts(), read, sale.market(), sale.itemId, clock.getAsLong());
 	}
@@ -1810,13 +1758,13 @@ class FlipTracker
 	}
 
 	/** Old: see {@link #rebuild(List, Market, boolean, long, Runnable)} for keepOld. */
-	static Imported rebuild(FuImport.Account account, Market market, boolean keepOld, long now)
+	static Imported rebuild(Account account, Market market, boolean keepOld, long now)
 	{
 		return keepAll(rebuild(account, market, now, null, null), keepOld);
 	}
 
 	/** Old: see {@link #rebuild(List, Market, boolean, long, Runnable)} for keepOld. */
-	static Imported rebuild(FuImport.Account account, Market market, boolean keepOld, long now,
+	static Imported rebuild(Account account, Market market, boolean keepOld, long now,
 							IntFunction<String> names, Runnable progress)
 	{
 		return keepAll(rebuild(account, market, now, names, progress), keepOld);
@@ -1837,7 +1785,7 @@ class FlipTracker
 	 * @param names    an item's name, for naming linked flips as a link made by hand is; may be null
 	 * @param progress told after each trade; may be null
 	 */
-	static Imported rebuild(FuImport.Account account, Market market, long now, IntFunction<String> names,
+	static Imported rebuild(Account account, Market market, long now, IntFunction<String> names,
 							Runnable progress)
 	{
 		return rebuild(account.trades, account.recipeFlips, market, now, names, progress);
@@ -2055,10 +2003,7 @@ class FlipTracker
 		if (file == null) return;
 		String name = file.getFileName() + IMPORT_BACKUP;
 		Filepath copy = directory.joinSegment(name);
-		for (long stamp = System.currentTimeMillis(); copy.exists(); stamp++)
-		{
-			copy = directory.joinSegment(name + "-" + stamp);
-		}
+		for (long stamp = System.currentTimeMillis(); copy.exists(); stamp++) copy = directory.joinSegment(name + "-" + stamp);
 		try
 		{
 			file.copyTo(copy);

@@ -2,17 +2,8 @@ package com.flippingmasterminds;
 
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.util.QuantityFormatter;
-
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.FontMetrics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.Shape;
-import java.awt.Stroke;
-import java.awt.geom.Ellipse2D;
-import java.awt.geom.Path2D;
-import java.awt.geom.RoundRectangle2D;
+import java.awt.*;
+import java.awt.geom.*;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -198,7 +189,7 @@ final class OfferGraph
 			long v = p.highVolume + p.lowVolume;
 			if (v <= 0) continue;
 			double bh = 16.0 * v / maxVolume;
-			g.fill(new java.awt.geom.Rectangle2D.Double(sc.x(p.time) - barWidth / 2, plotBottom - bh, barWidth, bh));
+			g.fill(new Rectangle2D.Double(sc.x(p.time) - barWidth / 2, plotBottom - bh, barWidth, bh));
 		}
 
 		// The spread: the gap between what buyers paid and what sellers took, shaded
@@ -235,7 +226,7 @@ final class OfferGraph
 		double py = sc.y(offer.price);
 		g.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1f, new float[]{3f, 3f}, 0));
 		g.setColor(new Color(255, 255, 255, 210));
-		g.draw(new java.awt.geom.Line2D.Double(left, py, right, py));
+		g.draw(new Line2D.Double(left, py, right, py));
 		g.setStroke(stroke);
 
 		// Where it was placed: a ring on its line, or an arrow at the left if before the day shown
@@ -286,7 +277,7 @@ final class OfferGraph
 			if (!Boolean.TRUE.equals(wouldFill(p, offer.buy, offer.price))) continue;
 			double from = i == 0 ? left : (sc.x(points.get(i - 1).time) + sc.x(p.time)) / 2;
 			double to = i == points.size() - 1 ? right : (sc.x(p.time) + sc.x(points.get(i + 1).time)) / 2;
-			g.fill(new java.awt.geom.Rectangle2D.Double(from, stripY, Math.max(1, to - from), 4));
+			g.fill(new Rectangle2D.Double(from, stripY, Math.max(1, to - from), 4));
 		}
 		shadowed(g, "24h ago", left, stripY + 14, MUTED);
 		shadowed(g, "now", right - fm.stringWidth("now"), stripY + 14, MUTED);

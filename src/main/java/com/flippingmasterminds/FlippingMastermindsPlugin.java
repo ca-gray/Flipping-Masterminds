@@ -4,50 +4,43 @@ import com.google.gson.Gson;
 import com.google.inject.Provides;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.*;
-import net.runelite.api.events.BeforeRender;
-import net.runelite.api.events.ClientTick;
-import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GrandExchangeOfferChanged;
-import net.runelite.api.events.ScriptCallbackEvent;
+import net.runelite.api.events.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarClientID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.*;
 import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.chat.ChatColorType;
-import net.runelite.client.chat.ChatMessageBuilder;
-import net.runelite.client.chat.ChatMessageManager;
-import net.runelite.client.chat.QueuedMessage;
+import net.runelite.client.chat.*;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
-import net.runelite.client.events.RuneScapeProfileChanged;
-import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.SpriteManager;
+import net.runelite.client.events.*;
+import net.runelite.client.game.*;
 import net.runelite.client.game.chatbox.ChatboxPanelManager;
-import net.runelite.client.util.Filepath;
-import net.runelite.client.plugins.Plugin;
-import net.runelite.client.plugins.PluginDescriptor;
-import net.runelite.client.ui.ClientToolbar;
-import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.util.*;
+import net.runelite.client.plugins.*;
+import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.tooltip.TooltipManager;
-import net.runelite.client.util.ImageUtil;
-import net.runelite.client.util.QuantityFormatter;
-import net.runelite.client.util.Text;
 import okhttp3.OkHttpClient;
-
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
 import javax.swing.*;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.google.common.collect.ImmutableSet;
+import java.awt.Rectangle;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.SpriteID;
+import net.runelite.client.config.RuneScapeProfile;
+import com.flippingmasterminds.BuyLimitTracker.Limit;
+import com.flippingmasterminds.FlipTracker.ItemPrices;
 
 @Slf4j
 @PluginDescriptor(
@@ -78,7 +71,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	@Inject private Notifier notifier;
 
 	/** Settings that change what the market item rows show. */
-	private static final java.util.Set<String> ROW_SETTINGS = com.google.common.collect.ImmutableSet.of(
+	private static final Set<String> ROW_SETTINGS = ImmutableSet.of(
 			"showIcons", "showChange", "showMargin", "showOfferPrices",
 			"showVolume", "showPrices", "showWikiLink");
 
@@ -164,7 +157,6 @@ public class FlippingMastermindsPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
-		log.debug("Flipping Masterminds plugin started");
 		// Before anything below saves a setting, so a first install can be told from an update
 		startWhatsNew();
 
@@ -202,7 +194,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		// The import tickbox works like a button, so it never stays ticked
 		if (config.importFlippingUtilities())
 		{
-			configManager.setConfiguration(FlippingMastermindsConfig.GROUP, FlippingMastermindsConfig.IMPORT_FLIPPING_UTILITIES, false);
+			save(FlippingMastermindsConfig.IMPORT_FLIPPING_UTILITIES, false);
 		}
 		historyStore = new GeHistoryStore(dataDirectory, gson, scheduler);
 		geHistory = new GeHistoryExtender(client, clientThread, chatboxPanelManager, itemManager,
@@ -235,8 +227,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		panel.setFavourites(loadFavourites(), this::saveFavourites);
 		panel.setRecommendSeed(recommendSeed());
 		panel.setWhatsNewUnread(whatsNewSeen() < WhatsNew.VERSION);
-		panel.setOnWhatsNewOpened(() -> configManager.setConfiguration(FlippingMastermindsConfig.GROUP,
-				WHATS_NEW_SEEN_KEY, WhatsNew.VERSION));
+		panel.setOnWhatsNewOpened(() -> save(WHATS_NEW_SEEN_KEY, WhatsNew.VERSION));
 
 		// Apply persisted toggle states from config
 		panel.applyConfig(config);
@@ -246,20 +237,17 @@ public class FlippingMastermindsPlugin extends Plugin
 		applyThemeCode(false);
 		// The GE's small Buy and Sell icons, as badges on Activity's cards, once the game has loaded them
 		FlippingMastermindsPanel shown = panel;
-		spriteManager.getSpriteAsync(net.runelite.api.gameval.SpriteID.GeSmallicons.COLLECTION_BOX_OFFER_BUY, 0,
+		spriteManager.getSpriteAsync(SpriteID.GeSmallicons.COLLECTION_BOX_OFFER_BUY, 0,
 				img -> SwingUtilities.invokeLater(() -> shown.getProfitPanel().setSideIcon(true, img)));
-		spriteManager.getSpriteAsync(net.runelite.api.gameval.SpriteID.GeSmallicons.COLLECTION_BOX_OFFER_SELL, 0,
+		spriteManager.getSpriteAsync(SpriteID.GeSmallicons.COLLECTION_BOX_OFFER_SELL, 0,
 				img -> SwingUtilities.invokeLater(() -> shown.getProfitPanel().setSideIcon(false, img)));
 		panel.getProfitPanel().setIoExecutor(scheduler);
 		panel.getProfitPanel().setStatsHidden(
-				Boolean.parseBoolean(configManager.getConfiguration(FlippingMastermindsConfig.GROUP, STATS_HIDDEN_KEY)),
-				hidden -> configManager.setConfiguration(FlippingMastermindsConfig.GROUP, STATS_HIDDEN_KEY, hidden));
+				flag(STATS_HIDDEN_KEY), on -> save(STATS_HIDDEN_KEY, on));
 		panel.getProfitPanel().setLongTermCollapsed(
-				Boolean.parseBoolean(configManager.getConfiguration(FlippingMastermindsConfig.GROUP, LONG_TERM_COLLAPSED_KEY)),
-				collapsed -> configManager.setConfiguration(FlippingMastermindsConfig.GROUP, LONG_TERM_COLLAPSED_KEY, collapsed));
+				flag(LONG_TERM_COLLAPSED_KEY), on -> save(LONG_TERM_COLLAPSED_KEY, on));
 		panel.getProfitPanel().setByItem(
-				Boolean.parseBoolean(configManager.getConfiguration(FlippingMastermindsConfig.GROUP, BY_ITEM_KEY)),
-				on -> configManager.setConfiguration(FlippingMastermindsConfig.GROUP, BY_ITEM_KEY, on));
+				flag(BY_ITEM_KEY), on -> save(BY_ITEM_KEY, on));
 
 		// The tracker may have loaded before login; make sure it holds the current account's
 		// limits before the offers below are caught up, and before the tab first reads it.
@@ -375,7 +363,6 @@ public class FlippingMastermindsPlugin extends Plugin
 	@Override
 	protected void shutDown()
 	{
-		log.debug("Flipping Masterminds plugin stopped");
 		loggedIn = false;
 		pendingChatMessages.clear();
 		pendingLimitResets.clear();
@@ -447,6 +434,22 @@ public class FlippingMastermindsPlugin extends Plugin
 		if (sched != null) sched.shutdown();
 	}
 
+	/** A value the plugin keeps in its settings group, or null if none is saved. */
+	private String setting(String key)
+	{
+		return configManager.getConfiguration(FlippingMastermindsConfig.GROUP, key);
+	}
+
+	private boolean flag(String key)
+	{
+		return Boolean.parseBoolean(setting(key));
+	}
+
+	private void save(String key, Object value)
+	{
+		configManager.setConfiguration(FlippingMastermindsConfig.GROUP, key, value);
+	}
+
 	private NavigationButton buildNavButton(Market m)
 	{
 		boolean hardcore = m == Market.HARDCORE;
@@ -475,7 +478,6 @@ public class FlippingMastermindsPlugin extends Plugin
 			lastFetchMs = 0;
 			lastAttemptMs = 0;
 		}
-		log.debug("Now using {} prices", m);
 
 		SwingUtilities.invokeLater(() ->
 		{
@@ -504,7 +506,6 @@ public class FlippingMastermindsPlugin extends Plugin
 		worldMarket = m;
 		lastKnownWorld = m;
 		if (m.hasPrices()) lastPricedMarket = m;
-		log.debug("Trading on {}", m);
 
 		GeHistoryExtender h = geHistory;
 		if (h != null) h.setMarket(m);
@@ -591,7 +592,6 @@ public class FlippingMastermindsPlugin extends Plugin
 			tellWhatsNew();
 			tellDataFolderFailed();
 			accountNamed = false;
-			log.debug("Account logged in, GE scanning enabled after cooldown");
 			// A hop can change the market; also picks the Game Mode's prices
 			updateWorldMarket();
 			applyGameMode();
@@ -618,10 +618,6 @@ public class FlippingMastermindsPlugin extends Plugin
 							TimeUnit.MILLISECONDS
 					);
 				}
-				else
-				{
-					log.debug("No API token configured – skipping login snapshot");
-				}
 
 				// Send queued messages after a delay so chat is ready. Always scheduled: an alert
 				// or limit reset may be queued during the delay, when nothing else would send it.
@@ -639,7 +635,6 @@ public class FlippingMastermindsPlugin extends Plugin
 		{
 			loggedIn = false;
 			if (event.getGameState() == GameState.LOGIN_SCREEN) publishSlotItems();
-			log.debug("Account logged out – GE scanning disabled");
 		}
 	}
 
@@ -678,15 +673,12 @@ public class FlippingMastermindsPlugin extends Plugin
 		{
 			// Works like a button: untick it, then start the import
 			if (!Boolean.parseBoolean(event.getNewValue())) return;
-			configManager.setConfiguration(FlippingMastermindsConfig.GROUP, key, false);
+			save(key, false);
 			FlipTracker flips = flipTracker;
 			Filepath dir = pluginDirectory;
 			SwingUtilities.invokeLater(() -> FuImportDialog.start(client.getCanvas(), flips, gson, dir, this::itemName));
 		}
-		else if (ROW_SETTINGS.contains(key))
-		{
-			SwingUtilities.invokeLater(() -> panel.applyConfig(config));
-		}
+		else if (ROW_SETTINGS.contains(key)) SwingUtilities.invokeLater(() -> panel.applyConfig(config));
 		else if ("showRanks".equals(key))
 		{
 			SwingUtilities.invokeLater(() -> panel.getProfitPanel().setShowRanks(config.showRanks()));
@@ -705,10 +697,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			// (a profile switch, a sync) say nothing in the chat
 			applyThemeCode(!ThemeCodes.normalise(event.getOldValue()).equals(ThemeCodes.normalise(event.getNewValue())));
 		}
-		else if ("autoRefresh".equals(key))
-		{
-			scheduleAutoRefresh();
-		}
+		else if ("autoRefresh".equals(key)) scheduleAutoRefresh();
 		else if ("gameMode".equals(key))
 		{
 			applyGameMode();
@@ -1013,13 +1002,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		FlipTracker flips = flipTracker;
 		ScheduledExecutorService io = scheduler;
 		if (flips == null || io == null || !config.profitTracking()) return;
-		try
-		{
-			io.execute(() -> flips.setAccountName(account, name));
-		}
-		catch (RejectedExecutionException ignored)
-		{
-		}
+		Tasks.run(io, () -> flips.setAccountName(account, name));
 	}
 
 	/** Fill in the profit tracker from the GE history the player has just opened. Stays on this computer. */
@@ -1031,16 +1014,10 @@ public class FlippingMastermindsPlugin extends Plugin
 		long account = client.getAccountHash();
 		// Called on the client thread: the world the history was opened on
 		Market tradedOn = Market.forWorld(client);
-		try
+		Tasks.run(io, () ->
 		{
-			io.execute(() ->
-			{
-				if (flips.ensureAccount(account)) flips.reconcile(tradedOn, history);
-			});
-		}
-		catch (RejectedExecutionException ignored)
-		{
-		}
+			if (flips.ensureAccount(account)) flips.reconcile(tradedOn, history);
+		});
 	}
 
 	/** Start or reset the slot's timer: a new offer, or anything more traded. */
@@ -1082,7 +1059,7 @@ public class FlippingMastermindsPlugin extends Plugin
 
 	/** The Market tab's page as the GE search results, when its button in the chatbox asks for them. */
 	@Subscribe
-	public void onGrandExchangeSearched(net.runelite.api.events.GrandExchangeSearched event)
+	public void onGrandExchangeSearched(GrandExchangeSearched event)
 	{
 		GeSearchButton searchButton = geSearchButton;
 		if (event.isConsumed() || searchButton == null) return;
@@ -1096,7 +1073,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	/** The account's own prices for the item being set up, looked up again at most every couple of seconds. */
 	private int pricesItem = -1;
 	private long pricesAt;
-	private FlipTracker.ItemPrices prices;
+	private ItemPrices prices;
 
 	/** Chips in the chatbox prompt while an offer is being set up. */
 	private void updateOfferHelp()
@@ -1114,7 +1091,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			return;
 		}
 		boolean buy = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE) == 0;
-		FlipTracker.ItemPrices own = ownPrices(itemId);
+		ItemPrices own = ownPrices(itemId);
 		// None on a world the wiki has no prices for
 		Long instaBuy = getLatestHigh().get(itemId);
 		Long instaSell = getLatestLow().get(itemId);
@@ -1131,10 +1108,7 @@ public class FlippingMastermindsPlugin extends Plugin
 				chips = OfferHelper.priceChips(buy, instaBuy, instaSell, own.lastBuy, own.lastSell,
 						avg != null ? ProfitPanel.breakEven(itemId, avg) : null);
 			}
-			else if (asks.contains("how many"))
-			{
-				chips = OfferHelper.quantityChips(buy, limitLeft(itemId));
-			}
+			else if (asks.contains("how many")) chips = OfferHelper.quantityChips(buy, limitLeft(itemId));
 		}
 		helper.show(chips, promptMode);
 
@@ -1165,14 +1139,14 @@ public class FlippingMastermindsPlugin extends Plugin
 		if (p != null) SwingUtilities.invokeLater(() -> p.showOfferItem(shown > 0 ? shown : null));
 	}
 
-	private FlipTracker.ItemPrices ownPrices(int itemId)
+	private ItemPrices ownPrices(int itemId)
 	{
 		long now = System.currentTimeMillis();
 		FlipTracker flips = flipTracker;
 		if (prices == null || itemId != pricesItem || now - pricesAt > 2_000)
 		{
 			// The account's own trades on this world, like the flips they were booked to
-			prices = flips != null ? flips.itemPrices(Market.forWorld(client), itemId) : new FlipTracker.ItemPrices();
+			prices = flips != null ? flips.itemPrices(Market.forWorld(client), itemId) : new ItemPrices();
 			pricesItem = itemId;
 			pricesAt = now;
 		}
@@ -1180,7 +1154,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	}
 
 	/** "54,982 coins" in the setup screen's price box, read when the game's own value isn't there. */
-	private static final java.util.regex.Pattern PRICE_BOX = java.util.regex.Pattern.compile("^([\\d,]+) coins?$");
+	private static final Pattern PRICE_BOX = Pattern.compile("^([\\d,]+) coins?$");
 
 	private long setupPriceFromScreen(Widget w)
 	{
@@ -1192,7 +1166,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		if (w == null || depth < 0) return 0;
 		if (w.getText() != null)
 		{
-			java.util.regex.Matcher m = PRICE_BOX.matcher(Text.removeTags(w.getText()).trim());
+			Matcher m = PRICE_BOX.matcher(Text.removeTags(w.getText()).trim());
 			if (m.matches())
 			{
 				try
@@ -1204,14 +1178,10 @@ public class FlippingMastermindsPlugin extends Plugin
 				}
 			}
 		}
-		for (Widget[] kids : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
+		for (Widget k : Widgets.children(w))
 		{
-			if (kids == null) continue;
-			for (Widget k : kids)
-			{
-				long found = findPrice(k, depth - 1);
-				if (found > 0) return found;
-			}
+			long found = findPrice(k, depth - 1);
+			if (found > 0) return found;
 		}
 		return 0;
 	}
@@ -1266,30 +1236,26 @@ public class FlippingMastermindsPlugin extends Plugin
 	private void hideTaxInfoButton(Widget screen, Widget desc)
 	{
 		if (desc == null || desc.isHidden()) return;
-		java.awt.Rectangle box = desc.getBounds();
+		Rectangle box = desc.getBounds();
 		if (box == null || box.isEmpty()) return;
 		hideIconsOver(screen, desc, box, 4);
 	}
 
-	private void hideIconsOver(Widget w, Widget desc, java.awt.Rectangle box, int depth)
+	private void hideIconsOver(Widget w, Widget desc, Rectangle box, int depth)
 	{
 		if (w == null || depth < 0) return;
-		for (Widget[] kids : new Widget[][]{w.getStaticChildren(), w.getDynamicChildren(), w.getNestedChildren()})
+		for (Widget k : Widgets.children(w))
 		{
-			if (kids == null) continue;
-			for (Widget k : kids)
+			if (k == null || k == desc) continue;
+			Rectangle r = k.getBounds();
+			boolean over = r != null && !r.isEmpty() && box.contains(r.getCenterX(), r.getCenterY());
+			// A small icon, not text: the info button
+			if (over && !k.isSelfHidden() && k.getType() != WidgetType.TEXT && r.width <= 30 && r.height <= 30)
 			{
-				if (k == null || k == desc) continue;
-				java.awt.Rectangle r = k.getBounds();
-				boolean over = r != null && !r.isEmpty() && box.contains(r.getCenterX(), r.getCenterY());
-				// A small icon, not text: the info button
-				if (over && !k.isSelfHidden() && k.getType() != WidgetType.TEXT && r.width <= 30 && r.height <= 30)
-				{
-					k.setHidden(true);
-					hiddenTaxButtons.add(k);
-				}
-				hideIconsOver(k, desc, box, depth - 1);
+				k.setHidden(true);
+				hiddenTaxButtons.add(k);
 			}
+			hideIconsOver(k, desc, box, depth - 1);
 		}
 	}
 
@@ -1357,7 +1323,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	{
 		ItemMeta meta = itemMeta.get(itemId);
 		if (meta == null || meta.limit <= 0) return null;
-		BuyLimitTracker.Limit used = buyLimitTracker.get(itemId);
+		Limit used = buyLimitTracker.get(itemId);
 		if (used == null) return OfferInfo.limitLine(meta.limit, 0, 0);
 		long msLeft = used.firstBuyTimestamp + BuyLimitTracker.WINDOW_MS - System.currentTimeMillis();
 		return OfferInfo.limitLine(meta.limit, used.quantityBought, msLeft);
@@ -1368,7 +1334,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	{
 		ItemMeta meta = itemMeta.get(itemId);
 		if (meta == null || meta.limit <= 0) return null;
-		BuyLimitTracker.Limit used = buyLimitTracker.get(itemId);
+		Limit used = buyLimitTracker.get(itemId);
 		return Math.max(0, meta.limit - (used != null ? used.quantityBought : 0));
 	}
 
@@ -1405,10 +1371,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			if (descWidget == null) return;
 
 			String text = descWidget.getText();
-			if (text != null && !text.contains("Latest Wiki"))
-			{
-				descWidget.setText(text + "<br>" + wikiLine);
-			}
+			if (text != null && !text.contains("Latest Wiki")) descWidget.setText(text + "<br>" + wikiLine);
 		});
 	}
 
@@ -1559,10 +1522,7 @@ public class FlippingMastermindsPlugin extends Plugin
 				Map<String, Object>   slotData = new HashMap<>();
 				slotData.put("slot", i);
 
-				if (offer == null || offer.getState() == GrandExchangeOfferState.EMPTY)
-				{
-					slotData.put("state", "EMPTY");
-				}
+				if (offer == null || offer.getState() == GrandExchangeOfferState.EMPTY) slotData.put("state", "EMPTY");
 				else
 				{
 					slotData.put("state",          offer.getState().toString());
@@ -1575,9 +1535,9 @@ public class FlippingMastermindsPlugin extends Plugin
 			}
 
 			List<Map<String, Object>>          buyLimitList = new ArrayList<>();
-			Map<Integer, BuyLimitTracker.Limit> tracked     = buyLimitTracker.getAllTracked();
+			Map<Integer, Limit> tracked     = buyLimitTracker.getAllTracked();
 
-			for (Map.Entry<Integer, BuyLimitTracker.Limit> entry : tracked.entrySet())
+			for (Map.Entry<Integer, Limit> entry : tracked.entrySet())
 			{
 				Map<String, Object> record = new HashMap<>();
 				record.put("itemId",            entry.getKey());
@@ -1737,10 +1697,7 @@ public class FlippingMastermindsPlugin extends Plugin
 
 		List<Integer> resets = new ArrayList<>();
 		for (Integer id; (id = pendingLimitResets.poll()) != null; ) resets.add(id);
-		if (resets.size() >= 5)
-		{
-			pendingChatMessages.add(resets.size() + " buy limits have reset. Check the Buy Limits tab.");
-		}
+		if (resets.size() >= 5) pendingChatMessages.add(resets.size() + " buy limits have reset. Check the Buy Limits tab.");
 		else
 		{
 			for (int itemId : resets)
@@ -1777,24 +1734,17 @@ public class FlippingMastermindsPlugin extends Plugin
 	private void applyThemeCode(boolean typed)
 	{
 		String code = config.themeCode();
-		String saved = configManager.getConfiguration(FlippingMastermindsConfig.GROUP, THEME_CODES_KEY);
+		String saved = setting(THEME_CODES_KEY);
 		FlippingMastermindsPanel shown = panel;
 		ScheduledExecutorService sched = scheduler;
 		if (sched == null || shown == null) return;
-		try
-		{
-			sched.execute(() -> unlockThemes(code, saved, typed, shown));
-		}
-		catch (RejectedExecutionException ignored)
-		{
-			// Shutting down
-		}
+		Tasks.run(sched, () -> unlockThemes(code, saved, typed, shown));
 	}
 
 	private void unlockThemes(String code, String saved, boolean typed, FlippingMastermindsPanel shown)
 	{
 		Set<ProfitTheme> unlocked = EnumSet.noneOf(ProfitTheme.class);
-		if (Boolean.parseBoolean(configManager.getConfiguration(FlippingMastermindsConfig.GROUP, SNOWFALL_HAT_KEY)))
+		if (flag(SNOWFALL_HAT_KEY))
 		{
 			unlocked.add(ProfitTheme.SNOWFALL);
 		}
@@ -1809,16 +1759,13 @@ public class FlippingMastermindsPlugin extends Plugin
 		if (newlyUnlocked)
 		{
 			keep.add(ThemeCodes.normalise(code));
-			configManager.setConfiguration(FlippingMastermindsConfig.GROUP, THEME_CODES_KEY, String.join(",", keep));
+			save(THEME_CODES_KEY, String.join(",", keep));
 		}
 		themesUnlocked = unlocked;
 		SwingUtilities.invokeLater(() -> shown.getProfitPanel().setCodeUnlocked(unlocked));
 		// Said once: when a theme is first unlocked, or a newly typed code is wrong. A theme
 		// that was already unlocked isn't announced again
-		if (newlyUnlocked)
-		{
-			say("Theme code accepted: " + typedTheme + " is unlocked. Pick it under Theme in the settings.");
-		}
+		if (newlyUnlocked) say("Theme code accepted: " + typedTheme + " is unlocked. Pick it under Theme in the settings.");
 		else if (typed && typedTheme == null && !ThemeCodes.normalise(code).isEmpty())
 		{
 			say("That theme code isn't right. Check it against the one from the Discord.");
@@ -1849,7 +1796,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		long salesFrom = snowfallSalesFrom;
 		// The flips of the world the player is on, where the trade was just booked
 		if (!flips.anyFlip(Market.forWorld(client), f -> SnowfallHat.counts(f, fromId, salesFrom, now))) return;
-		configManager.setConfiguration(FlippingMastermindsConfig.GROUP, SNOWFALL_HAT_KEY, true);
+		save(SNOWFALL_HAT_KEY, true);
 		themesUnlocked = EnumSet.of(ProfitTheme.SNOWFALL, themesUnlocked.toArray(new ProfitTheme[0]));
 		say("Ho ho ho! Santa saw that one. Snowfall is unlocked: pick it under Theme in the settings.");
 		applyThemeCode(false);
@@ -1857,10 +1804,10 @@ public class FlippingMastermindsPlugin extends Plugin
 
 	private boolean wearingSantaHat()
 	{
-		ItemContainer worn = client.getItemContainer(net.runelite.api.gameval.InventoryID.WORN);
+		ItemContainer worn = client.getItemContainer(InventoryID.WORN);
 		if (worn == null) return false;
 		Item head = worn.getItem(EquipmentInventorySlot.HEAD.getSlotIdx());
-		return head != null && head.getId() == net.runelite.api.gameval.ItemID.SANTA_HAT;
+		return head != null && head.getId() == ItemID.SANTA_HAT;
 	}
 
 	// ── Buy limit reset detection ────────────────────────────────────────────
@@ -1873,10 +1820,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			Set<Integer> currentItems = buyLimitTracker.getAllTracked().keySet();
 			for (int itemId : knownBuyLimitItems)
 			{
-				if (!currentItems.contains(itemId))
-				{
-					resetItems.add(itemId);
-				}
+				if (!currentItems.contains(itemId)) resetItems.add(itemId);
 			}
 			knownBuyLimitItems = new HashSet<>(currentItems);
 		}
@@ -1893,10 +1837,7 @@ public class FlippingMastermindsPlugin extends Plugin
 
 		SwingUtilities.invokeLater(() -> panel.getBuyLimitPanel().rebuildList());
 
-		if (loggedIn && System.currentTimeMillis() - loginTime >= CHAT_READY_DELAY_MS)
-		{
-			flushPendingChatMessages();
-		}
+		if (loggedIn && System.currentTimeMillis() - loginTime >= CHAT_READY_DELAY_MS) flushPendingChatMessages();
 	}
 
 	private String buyLimitItemName(int itemId)
@@ -1963,7 +1904,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		String group = FlippingMastermindsConfig.GROUP;
 		if (configManager.getConfiguration(group, WHATS_NEW_SEEN_KEY) != null) return;
 		boolean usedBefore = !configManager.getConfigurationKeys(group + ".").isEmpty();
-		for (net.runelite.client.config.RuneScapeProfile profile : configManager.getRSProfiles())
+		for (RuneScapeProfile profile : configManager.getRSProfiles())
 		{
 			if (usedBefore) break;
 			usedBefore = !configManager.getRSProfileConfigurationKeys(group, profile.getKey(), "").isEmpty();
@@ -1991,14 +1932,14 @@ public class FlippingMastermindsPlugin extends Plugin
 	private void tellWhatsNew()
 	{
 		if (whatsNewSeen() >= WhatsNew.VERSION || savedInt(WHATS_NEW_TOLD_KEY) >= WhatsNew.VERSION) return;
-		configManager.setConfiguration(FlippingMastermindsConfig.GROUP, WHATS_NEW_TOLD_KEY, WhatsNew.VERSION);
+		save(WHATS_NEW_TOLD_KEY, WhatsNew.VERSION);
 		say("Flipping Masterminds has been updated. Click the scroll beside the wiki button in its side panel to see what's new.");
 	}
 
 	/** A whole number saved in the settings; 0 if none or unreadable. */
 	private int savedInt(String key)
 	{
-		String saved = configManager.getConfiguration(FlippingMastermindsConfig.GROUP, key);
+		String saved = setting(key);
 		try
 		{
 			return saved != null ? Integer.parseInt(saved.trim()) : 0;
@@ -2014,7 +1955,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	/** The player's own number for Recommended's shuffle, made the first time it's needed. */
 	private long recommendSeed()
 	{
-		String saved = configManager.getConfiguration(FlippingMastermindsConfig.GROUP, RECOMMEND_SEED_KEY);
+		String saved = setting(RECOMMEND_SEED_KEY);
 		if (saved != null)
 		{
 			try
@@ -2026,8 +1967,8 @@ public class FlippingMastermindsPlugin extends Plugin
 				// Made again below
 			}
 		}
-		long seed = new java.util.Random().nextLong();
-		configManager.setConfiguration(FlippingMastermindsConfig.GROUP, RECOMMEND_SEED_KEY, seed);
+		long seed = new Random().nextLong();
+		save(RECOMMEND_SEED_KEY, seed);
 		return seed;
 	}
 	/** The Profit tab's eye: whether Per flip, Win rate, In stock and Long-term if sold are hidden. */
@@ -2052,7 +1993,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	private Set<Integer> loadFavourites()
 	{
 		Set<Integer> out = new HashSet<>();
-		String raw = configManager.getConfiguration(FlippingMastermindsConfig.GROUP, FAVOURITES_KEY);
+		String raw = setting(FAVOURITES_KEY);
 		if (raw == null || raw.isEmpty()) return out;
 		for (String part : raw.split(","))
 		{
@@ -2075,7 +2016,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			if (sb.length() > 0) sb.append(',');
 			sb.append(id);
 		}
-		configManager.setConfiguration(FlippingMastermindsConfig.GROUP, FAVOURITES_KEY, sb.toString());
+		save(FAVOURITES_KEY, sb.toString());
 	}
 
 	// ── Accessors for GE overlay ─────────────────────────────────────────────

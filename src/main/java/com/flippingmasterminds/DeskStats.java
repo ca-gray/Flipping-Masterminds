@@ -1,15 +1,11 @@
 package com.flippingmasterminds;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.*;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.EnumMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import com.flippingmasterminds.FlipTracker.Flip;
 
 /** A set of completed flips added up, overall and by how long the items were held. */
 final class DeskStats
@@ -44,7 +40,7 @@ final class DeskStats
 		}
 
 		/** The horizon of a flip, or null if it isn't known when the items were bought. */
-		static Horizon of(FlipTracker.Flip flip)
+		static Horizon of(Flip flip)
 		{
 			if (flip.hold) return LONG;
 			return flip.buyTime > 0 && flip.sellTime > 0 ? ofHeld(flip.sellTime - flip.buyTime) : null;
@@ -60,7 +56,7 @@ final class DeskStats
 		int flips;
 		int wins;
 
-		void add(FlipTracker.Flip f)
+		void add(Flip f)
 		{
 			profit += f.profit();
 			// A linked flip's other costs went in as well, so its return counts them
@@ -79,16 +75,13 @@ final class DeskStats
 	final Tally total = new Tally();
 	final Map<Horizon, Tally> horizons = new EnumMap<>(Horizon.class);
 	/** Most profitable first. */
-	final List<FlipTracker.Flip> ranked = new ArrayList<>();
+	final List<Flip> ranked = new ArrayList<>();
 
 	/** @param flips newest first; those with an unknown cost are left out */
-	DeskStats(List<FlipTracker.Flip> flips)
+	DeskStats(List<Flip> flips)
 	{
-		for (Horizon h : Horizon.values())
-		{
-			horizons.put(h, new Tally());
-		}
-		for (FlipTracker.Flip f : flips)
+		for (Horizon h : Horizon.values()) horizons.put(h, new Tally());
+		for (Flip f : flips)
 		{
 			if (!f.matched()) continue;
 			total.add(f);
@@ -97,14 +90,14 @@ final class DeskStats
 			if (h != null) horizons.get(h).add(f);
 		}
 
-		ranked.sort(Comparator.comparingLong((FlipTracker.Flip f) -> f.profit()).reversed());
+		ranked.sort(Comparator.comparingLong((Flip f) -> f.profit()).reversed());
 	}
 
 	/** The profit of each of the {@code days} days up to and including {@code lastDay}, oldest first. */
-	static long[] dailyProfit(List<FlipTracker.Flip> flips, LocalDate lastDay, int days, ZoneId zone)
+	static long[] dailyProfit(List<Flip> flips, LocalDate lastDay, int days, ZoneId zone)
 	{
 		long[] out = new long[days];
-		for (FlipTracker.Flip f : flips)
+		for (Flip f : flips)
 		{
 			if (!f.matched() || f.sellTime <= 0) continue;
 			LocalDate day = Instant.ofEpochMilli(f.sellTime).atZone(zone).toLocalDate();

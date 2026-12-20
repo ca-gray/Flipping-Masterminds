@@ -1,11 +1,10 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
-
+import net.runelite.client.ui.*;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.HierarchyEvent;
+import java.awt.geom.RoundRectangle2D;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -29,7 +28,7 @@ class RankBadge extends JComponent
 	private final Color fill;
 	private final boolean prestige;
 	/** Runs only while a shimmering badge is on screen; null for any other badge. */
-	private final javax.swing.Timer shimmerTimer;
+	private final Timer shimmerTimer;
 	/** Whether the last frame drawn had the glint on it, so one more clears it. */
 	private boolean glinting;
 
@@ -38,7 +37,7 @@ class RankBadge extends JComponent
 		this.text = text;
 		this.fill = fill;
 		this.prestige = prestige;
-		shimmerTimer = shimmer ? new javax.swing.Timer(40, e ->
+		shimmerTimer = shimmer ? new Timer(40, e ->
 		{
 			if (!isShowing()) return;
 			// Only redrawn while the glint crosses, and once after
@@ -95,9 +94,7 @@ class RankBadge extends JComponent
 	@Override
 	protected void paintComponent(Graphics g)
 	{
-		Graphics2D g2 = (Graphics2D) g.create();
-		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		Graphics2D g2 = smooth(g);
 		g2.setFont(getFont());
 		FontMetrics fm = g2.getFontMetrics();
 		int x = GLOW, y = GLOW, w = getWidth() - 2 * GLOW, h = getHeight() - 2 * GLOW;
@@ -129,7 +126,7 @@ class RankBadge extends JComponent
 		g2.setStroke(new BasicStroke(1f));
 
 		// Lit from above, with a shine across the top half
-		Shape pill = new java.awt.geom.RoundRectangle2D.Float(x, y, w, h, h, h);
+		Shape pill = new RoundRectangle2D.Float(x, y, w, h, h, h);
 		// A shimmering badge is lit gold from above, so even between glints it reads as black and gold
 		g2.setPaint(new GradientPaint(0, y, shimmer ? mix(GOLD, Color.BLACK, 0.55f) : mix(fill, Color.WHITE, dark ? 0.28f : 0.22f),
 				0, y + h, mix(fill, Color.BLACK, 0.3f)));

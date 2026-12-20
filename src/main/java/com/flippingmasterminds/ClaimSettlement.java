@@ -5,14 +5,8 @@ import com.flippingmasterminds.FlipTracker.Claim;
 import com.flippingmasterminds.FlipTracker.Data;
 import com.flippingmasterminds.FlipTracker.Lot;
 import net.runelite.client.util.Filepath;
-
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.function.BiFunction;
 
 /**

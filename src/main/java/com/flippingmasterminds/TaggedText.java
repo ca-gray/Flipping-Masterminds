@@ -1,8 +1,7 @@
 package com.flippingmasterminds;
 
 import java.util.function.BiFunction;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.regex.*;
 
 /** Helpers for game widget text, which mixes plain text with {@code <col=...>}-style tags. */
 final class TaggedText

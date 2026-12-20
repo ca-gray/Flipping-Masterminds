@@ -2,15 +2,10 @@ package com.flippingmasterminds;
 
 import com.google.gson.Gson;
 import lombok.extern.slf4j.Slf4j;
-
 import net.runelite.client.util.Filepath;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
@@ -64,7 +59,7 @@ class GeHistoryStore
 	/** The newest copy waiting to be written. One write task at a time takes whatever is newest. */
 	private final AtomicReference<PendingWrite> pendingWrite = new AtomicReference<>();
 	/** Each account's newest copy to be written, so an older one queued before it is never written after it. */
-	private final java.util.concurrent.ConcurrentHashMap<Long, PendingWrite> newest = new java.util.concurrent.ConcurrentHashMap<>();
+	private final ConcurrentHashMap<Long, PendingWrite> newest = new ConcurrentHashMap<>();
 
 	private static class Preloaded
 	{
@@ -102,18 +97,12 @@ class GeHistoryStore
 	void preload(long hash)
 	{
 		if (hash == -1 || hash == accountHash && saveable) return;
-		try
+		Tasks.run(ioExecutor, () ->
 		{
-			ioExecutor.execute(() ->
-			{
-				AccountData loaded = load(hash);
-				// Skip if the client thread already loaded this account itself.
-				if (accountHash != hash || !saveable) preloaded = new Preloaded(hash, loaded);
-			});
-		}
-		catch (RejectedExecutionException ignored)
-		{
-		}
+			AccountData loaded = load(hash);
+			// Skip if the client thread already loaded this account itself.
+			if (accountHash != hash || !saveable) preloaded = new Preloaded(hash, loaded);
+		});
 	}
 
 	/**
@@ -242,10 +231,7 @@ class GeHistoryStore
 			int n = mem.lastNative.size();
 			out.lastNative = new ArrayList<>(n);
 			out.archive = new ArrayList<>();
-			for (int i = 0; i < seen.size(); i++)
-			{
-				(i < n ? out.lastNative : out.archive).add(seen.get(i).withTime(times[i]));
-			}
+			for (int i = 0; i < seen.size(); i++) (i < n ? out.lastNative : out.archive).add(seen.get(i).withTime(times[i]));
 			out.archive.addAll(older);
 			out.archive.addAll(fileArchive);
 		}
@@ -360,14 +346,8 @@ class GeHistoryStore
 			// nativeRows = <shift new trades> + prev[0 .. n-shift-1]. Each new trade pushes at most
 			// one old row off, so with no new trades (a shorter list, say) nothing is archived.
 			int keep = n - shift;
-			if (shift > 0 && keep < prev.size())
-			{
-				archived.addAll(prev.subList(keep, Math.min(prev.size(), keep + shift)));
-			}
-			for (int i = shift; i < n && i - shift < prev.size(); i++)
-			{
-				times[i] = prev.get(i - shift).timestamp;
-			}
+			if (shift > 0 && keep < prev.size()) archived.addAll(prev.subList(keep, Math.min(prev.size(), keep + shift)));
+			for (int i = shift; i < n && i - shift < prev.size(); i++) times[i] = prev.get(i - shift).timestamp;
 			// Search the whole list, not just the new rows: the game can add a trade to its
 			// list a moment before the plugin records it, leaving that row without a time.
 			matched = matchLive(nativeRows, n, live, times);
@@ -377,14 +357,8 @@ class GeHistoryStore
 			// No overlap (first sync or full turnover): live trades older than every matched
 			// one are no longer in the game's list, so they go to the archive.
 			matched = matchLive(nativeRows, n, live, times);
-			for (int j = lastMatch(matched) + 1; j < live.size(); j++)
-			{
-				archived.add(live.get(j));
-			}
-			if (prev != null)
-			{
-				archived.addAll(prev);
-			}
+			for (int j = lastMatch(matched) + 1; j < live.size(); j++) archived.add(live.get(j));
+			if (prev != null) archived.addAll(prev);
 		}
 
 		// Live trades newer than every matched one may not be in the game's list yet: keep a few
@@ -400,10 +374,7 @@ class GeHistoryStore
 		}
 
 		List<GeHistoryEntry> snapshot = new ArrayList<>(n);
-		for (int i = 0; i < n; i++)
-		{
-			snapshot.add(nativeRows.get(i).withTime(times[i]));
-		}
+		for (int i = 0; i < n; i++) snapshot.add(nativeRows.get(i).withTime(times[i]));
 
 		boolean changed = !archived.isEmpty() || pending.size() != d.live.size() || !sameRows(prev, snapshot);
 		if (!archived.isEmpty())

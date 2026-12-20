@@ -13,13 +13,13 @@ import static com.flippingmasterminds.ProfitStyle.*;
  */
 final class GildedTitle extends JLabel
 {
-	private final javax.swing.Timer timer;
+	private final Timer timer;
 	private boolean glinting;
 
 	GildedTitle(String text)
 	{
 		super(text, SwingConstants.CENTER);
-		timer = new javax.swing.Timer(40, e ->
+		timer = new Timer(40, e ->
 		{
 			if (!isShowing() || !shown.gilded()) return;
 			// Only redrawn while the glint crosses, and once after

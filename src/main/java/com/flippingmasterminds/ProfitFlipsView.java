@@ -1,29 +1,22 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.awt.event.*;
+import java.time.*;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-
 import com.flippingmasterminds.ProfitCardParts.BadgedIcon;
 import com.flippingmasterminds.ProfitCardParts.Details;
 import com.flippingmasterminds.ProfitPanel.Period;
 import com.flippingmasterminds.ProfitPanel.Sort;
 import com.flippingmasterminds.ProfitPanel.View;
 import com.flippingmasterminds.ProfitWidgets.FitHeightPanel;
+import com.flippingmasterminds.FlipTracker.Flip;
+import com.flippingmasterminds.FlipTracker.Linked;
+import com.flippingmasterminds.FlipTracker.Part;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -42,7 +35,7 @@ final class ProfitFlipsView
 		this.panel = panel;
 	}
 
-	void addFlipRows(List<FlipTracker.Flip> flips, boolean anyEver)
+	void addFlipRows(List<Flip> flips, boolean anyEver)
 	{
 		if (panel.horizonFilter != null) addHorizonFilterBar();
 		if (panel.flipItemFilter != null) addItemFilterBar();
@@ -56,8 +49,8 @@ final class ProfitFlipsView
 		}
 
 		// Flips arrive newest first; the sort is stable, so equal ones stay in that order.
-		List<FlipTracker.Flip> sorted = new ArrayList<>();
-		for (FlipTracker.Flip f : flips)
+		List<Flip> sorted = new ArrayList<>();
+		for (Flip f : flips)
 		{
 			if (panel.flipItemFilter != null && !panel.flipItemFilter.equals(itemKey(f))) continue;
 			if (panel.horizonFilter == null || (f.matched() && DeskStats.Horizon.of(f) == panel.horizonFilter)) sorted.add(f);
@@ -67,7 +60,7 @@ final class ProfitFlipsView
 			panel.addEmptyMessage("<b>No flips here in this period</b><br><br>Pick a longer one above, or press Show all.");
 			return;
 		}
-		Comparator<FlipTracker.Flip> order = flipOrder();
+		Comparator<Flip> order = flipOrder();
 		if (order != null) sorted.sort(order);
 
 		ZoneId zone = ZoneId.systemDefault();
@@ -82,7 +75,7 @@ final class ProfitFlipsView
 		if (panel.flipSort != Sort.RECENT) panel.listPanel.add(Box.createVerticalStrut(6));
 		for (int i = first; i < end; i++)
 		{
-			FlipTracker.Flip flip = sorted.get(i);
+			Flip flip = sorted.get(i);
 			if (panel.flipSort == Sort.RECENT)
 			{
 				if (flip.sellTime <= 0)
@@ -147,7 +140,7 @@ final class ProfitFlipsView
 	void addHorizonFilterBar()
 	{
 		JLabel clear = smallLabel("Show all", accent());
-		clear.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		clear.setCursor(HAND);
 		clear.addMouseListener(new MouseAdapter()
 		{
 			@Override
@@ -165,7 +158,7 @@ final class ProfitFlipsView
 	private void addItemFilterBar()
 	{
 		JLabel clear = smallLabel("Show all", accent());
-		clear.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		clear.setCursor(HAND);
 		clear.addMouseListener(new MouseAdapter()
 		{
 			@Override
@@ -188,7 +181,7 @@ final class ProfitFlipsView
 		// Back to By item, scrolled to where it was, with the same cards open
 		int scrolledTo = panel.itemsReturn;
 		JLabel back = smallLabel("< Back", accent());
-		back.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		back.setCursor(HAND);
 		back.setToolTipText("Back to the items, where you were");
 		back.addMouseListener(new MouseAdapter()
 		{
@@ -219,12 +212,12 @@ final class ProfitFlipsView
 	 * Which By item card a flip is added up in: its item's, or for a linked flip one of its own
 	 * shared by the linked flips of the same name, so a breakdown isn't hidden in one of its pieces.
 	 */
-	private String itemKey(FlipTracker.Flip f)
+	private String itemKey(Flip f)
 	{
 		return f.linked != null ? "L" + linkedName(f) : "i" + f.itemId;
 	}
 
-	private String linkedName(FlipTracker.Flip f)
+	private String linkedName(Flip f)
 	{
 		return f.linked.name != null ? f.linked.name : panel.nameOf(f.itemId);
 	}
@@ -244,46 +237,43 @@ final class ProfitFlipsView
 	private void deleteItemFlips(ItemStats st, String itemName)
 	{
 		if (panel.tracker == null) return;
-		Map<Long, Set<Long>> ids = new java.util.HashMap<>();
-		for (FlipTracker.Flip f : st.all)
-		{
-			ids.computeIfAbsent(f.account, a -> new java.util.HashSet<>()).add(f.id);
-		}
+		Map<Long, Set<Long>> ids = new HashMap<>();
+		for (Flip f : st.all) ids.computeIfAbsent(f.account, a -> new HashSet<>()).add(f.id);
 		// All accounts can be shown: a warning for each that's logged in elsewhere
 		String done = "Deleted " + st.all.size() + (st.all.size() == 1 ? " flip" : " flips") + " of " + itemName;
 		panel.deleteAllWithUndo("item:" + st.key, ids.keySet(), done, t -> t.takeFlips(ids));
 	}
 
 	/** The chosen order, or null for most recent first. Sales with no recorded buy go last. */
-	private Comparator<FlipTracker.Flip> flipOrder()
+	private Comparator<Flip> flipOrder()
 	{
-		Comparator<FlipTracker.Flip> key;
+		Comparator<Flip> key;
 		switch (panel.flipSort)
 		{
 			case PROFIT:
-				key = Comparator.comparingLong((FlipTracker.Flip f) -> -f.profit());
+				key = Comparator.comparingLong((Flip f) -> -f.profit());
 				break;
 			case LOSS:
-				key = Comparator.comparingLong((FlipTracker.Flip f) -> f.profit());
+				key = Comparator.comparingLong((Flip f) -> f.profit());
 				break;
 			case RETURN:
 				key = Comparator.comparingDouble(
-						(FlipTracker.Flip f) -> f.cost + f.fees() > 0 ? -(double) f.profit() / (f.cost + f.fees()) : 0);
+						(Flip f) -> f.cost + f.fees() > 0 ? -(double) f.profit() / (f.cost + f.fees()) : 0);
 				break;
 			default:
 				return null;
 		}
-		return Comparator.comparing((FlipTracker.Flip f) -> !f.matched()).thenComparing(key);
+		return Comparator.comparing((Flip f) -> !f.matched()).thenComparing(key);
 	}
 
 	/** "Today", "Yesterday" or the date, with that day's profit on the right. */
-	private void addDayHeader(LocalDate day, LocalDate today, List<FlipTracker.Flip> flips, ZoneId zone)
+	private void addDayHeader(LocalDate day, LocalDate today, List<Flip> flips, ZoneId zone)
 	{
 		long start = day.atStartOfDay(zone).toInstant().toEpochMilli();
 		long end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
 		long profit = 0;
 		boolean any = false;
-		for (FlipTracker.Flip f : flips)
+		for (Flip f : flips)
 		{
 			if (f.matched() && f.sellTime >= start && f.sellTime < end)
 			{
@@ -296,7 +286,7 @@ final class ProfitFlipsView
 		panel.addHeader(smallLabel(name, Color.LIGHT_GRAY), total);
 	}
 
-	JPanel makeFlipRow(FlipTracker.Flip flip)
+	JPanel makeFlipRow(Flip flip)
 	{
 		if (flip.linked != null) return makeLinkedFlipRow(flip);
 		String key = flipKey(flip);
@@ -331,10 +321,7 @@ final class ProfitFlipsView
 					.add("Quantity", qty);
 			if (flip.buyTime > 0) details.add("Bought", formatTime(flip.buyTime));
 			if (flip.sellTime > 0) details.add("Sold", formatTime(flip.sellTime));
-			if (flip.buyTime > 0 && flip.sellTime > 0)
-			{
-				details.add("Held", formatDuration(flip.sellTime - flip.buyTime));
-			}
+			if (flip.buyTime > 0 && flip.sellTime > 0) details.add("Held", formatDuration(flip.sellTime - flip.buyTime));
 			if (flip.boughtOn != null && !flip.boughtOn.isEmpty() && panel.tracker != null)
 			{
 				List<String> names = new ArrayList<>();
@@ -377,17 +364,14 @@ final class ProfitFlipsView
 			});
 			details.actions(id, delete);
 		}
-		else
-		{
-			details.actions(delete);
-		}
+		else details.actions(delete);
 		// A sale from a long-term hold has a symbol after its name, so it reads differently from a quick flip
 		return panel.makeRow(flip.itemId, flip.quantity, itemName, headline, lines, key, details.panel,
 				flip.hold ? "Long-term" : null);
 	}
 
 	/** A flip card's key, for keeping it open and its buttons off across rebuilds. */
-	private static String flipKey(FlipTracker.Flip flip)
+	private static String flipKey(Flip flip)
 	{
 		return "f" + flip.account + ":" + flip.market() + ":" + flip.id + ":" + flip.itemId + ":" + flip.sellTime;
 	}
@@ -396,17 +380,17 @@ final class ProfitFlipsView
 	 * A flip made in the Link window: listed under its own name with a Linked tag, and opening it
 	 * shows each buy, sale and cost that went into it.
 	 */
-	private JPanel makeLinkedFlipRow(FlipTracker.Flip flip)
+	private JPanel makeLinkedFlipRow(Flip flip)
 	{
-		FlipTracker.Linked linked = flip.linked;
+		Linked linked = flip.linked;
 		String key = flipKey(flip);
 		String name = linked.name != null ? linked.name : panel.nameOf(flip.itemId);
 		long profit = flip.profit();
 		long fees = flip.fees();
 		// What went in: the items' cost and the other costs
 		long spent = flip.cost + fees;
-		java.util.Set<Integer> bought = new java.util.LinkedHashSet<>();
-		for (FlipTracker.Part b : linked.buys) bought.add(b.itemId);
+		Set<Integer> bought = new LinkedHashSet<>();
+		for (Part b : linked.buys) bought.add(b.itemId);
 		String from = bought.isEmpty() ? "" : "From " + panel.nameOf(bought.iterator().next())
 				+ (bought.size() > 1 ? " +" + (bought.size() - 1) : "");
 		JLabel headline = bigFigure(signedGp(profit), profitColor(profit));
@@ -416,22 +400,19 @@ final class ProfitFlipsView
 		Details details = new Details();
 		details.note("Linked by hand from Activity");
 		details.heading("Bought");
-		for (FlipTracker.Part b : linked.buys)
+		for (Part b : linked.buys)
 		{
 			details.add(QuantityFormatter.formatNumber(b.quantity) + " x " + panel.nameOf(b.itemId), fullGp(b.amount, false));
 		}
 		details.heading("Sold");
-		for (FlipTracker.Part sp : linked.sells)
+		for (Part sp : linked.sells)
 		{
 			details.add(QuantityFormatter.formatNumber(sp.quantity) + " x " + panel.nameOf(sp.itemId), fullGp(sp.amount, false));
 		}
 		if (!linked.fees.isEmpty())
 		{
 			details.heading("Other costs");
-			for (FlipTracker.Fee f : linked.fees)
-			{
-				details.add(f.label, fullGp(f.amount, false));
-			}
+			for (FlipTracker.Fee f : linked.fees) details.add(f.label, fullGp(f.amount, false));
 		}
 		details.heading("Totals")
 				.add("Total cost", fullGp(flip.cost, false))
@@ -445,10 +426,7 @@ final class ProfitFlipsView
 			details.heading("Timing");
 			if (flip.buyTime > 0) details.add("Bought", formatTime(flip.buyTime));
 			if (flip.sellTime > 0) details.add("Sold", formatTime(flip.sellTime));
-			if (flip.buyTime > 0 && flip.sellTime > 0)
-			{
-				details.add("Held", formatDuration(flip.sellTime - flip.buyTime));
-			}
+			if (flip.buyTime > 0 && flip.sellTime > 0) details.add("Held", formatDuration(flip.sellTime - flip.buyTime));
 		}
 		JLabel delete = pillButton("Delete flip", LOSS_COLOR, () -> panel.deleteWithUndo(key, flip.account,
 				"Deleted the linked flip " + name, t -> t.takeFlip(flip.account, flip.id)));
@@ -463,10 +441,7 @@ final class ProfitFlipsView
 			});
 			details.actions(id, delete);
 		}
-		else
-		{
-			details.actions(delete);
-		}
+		else details.actions(delete);
 		LinkedIcon icon = linkedIcon(linked);
 		return panel.makeRow(icon.itemId, name, headline, lines, key, details.panel, null,
 				new BadgedIcon(icon.quantity, icon.badge));
@@ -497,7 +472,7 @@ final class ProfitFlipsView
 	 *       icon of what went in on its corner. With several of either, the biggest by value</li>
 	 * </ul>
 	 */
-	private LinkedIcon linkedIcon(FlipTracker.Linked linked)
+	private LinkedIcon linkedIcon(Linked linked)
 	{
 		Map<Integer, long[]> in = byItem(linked.buys);
 		Map<Integer, long[]> out = byItem(linked.sells);
@@ -508,18 +483,15 @@ final class ProfitFlipsView
 			return new LinkedIcon(item, (int) in.get(item)[0], arrowBadge(true));
 		}
 		int made = biggest(out);
-		if (in.size() > 1 && out.size() == 1)
-		{
-			return new LinkedIcon(made, (int) out.get(made)[0], arrowBadge(false));
-		}
+		if (in.size() > 1 && out.size() == 1) return new LinkedIcon(made, (int) out.get(made)[0], arrowBadge(false));
 		return new LinkedIcon(made, (int) out.get(made)[0], smallIcon(biggest(in)));
 	}
 
 	/** Parts added up per item, as {quantity, value}, in the order they first come. */
-	private static Map<Integer, long[]> byItem(List<FlipTracker.Part> parts)
+	private static Map<Integer, long[]> byItem(List<Part> parts)
 	{
 		Map<Integer, long[]> out = new LinkedHashMap<>();
-		for (FlipTracker.Part p : parts)
+		for (Part p : parts)
 		{
 			long[] t = out.computeIfAbsent(p.itemId, k -> new long[2]);
 			t[0] += p.quantity;
@@ -580,7 +552,7 @@ final class ProfitFlipsView
 		final int itemId;
 		final String name;
 		/** The newest linked flip's links, for the card's icon; null for an item's card. */
-		FlipTracker.Linked linked;
+		Linked linked;
 		long profit;
 		long cost;
 		long revenue;
@@ -595,9 +567,9 @@ final class ProfitFlipsView
 		long heldProfit;
 		long lastSold;
 		/** Newest first. */
-		final List<FlipTracker.Flip> recent = new ArrayList<>();
+		final List<Flip> recent = new ArrayList<>();
 		/** Every flip added, with and without a known cost, for deleting them all. */
-		final List<FlipTracker.Flip> all = new ArrayList<>();
+		final List<Flip> all = new ArrayList<>();
 
 		ItemStats(String key, int itemId, String name)
 		{
@@ -606,7 +578,7 @@ final class ProfitFlipsView
 			this.name = name;
 		}
 
-		void add(FlipTracker.Flip f)
+		void add(Flip f)
 		{
 			if (linked == null) linked = f.linked;
 			profit += f.profit();
@@ -636,7 +608,7 @@ final class ProfitFlipsView
 		// All, or a custom range over the whole timeline, also takes buys with no time
 		boolean all = panel.period == Period.ALL || panel.period == Period.CUSTOM && panel.customCoversAll(s);
 		Map<Integer, Long> bought = new HashMap<>();
-		for (FlipTracker.Flip f : s.flips)
+		for (Flip f : s.flips)
 		{
 			if (!f.matched() || f.linked != null) continue;
 			if (panel.horizonFilter != null && DeskStats.Horizon.of(f) != panel.horizonFilter) continue;
@@ -652,10 +624,10 @@ final class ProfitFlipsView
 
 	/** One card per item flipped in the period, and one per name of linked flips. */
 	/** @param anyEver whether the account has a completed flip in any period, to tell a new player what to do */
-	void addItemRows(List<FlipTracker.Flip> flips, Map<Integer, Long> bought, boolean anyEver)
+	void addItemRows(List<Flip> flips, Map<Integer, Long> bought, boolean anyEver)
 	{
-		Map<String, ItemStats> byItem = new java.util.LinkedHashMap<>();
-		for (FlipTracker.Flip f : flips)
+		Map<String, ItemStats> byItem = new LinkedHashMap<>();
+		for (Flip f : flips)
 		{
 			// Flips arrive newest first, so each card's recent list is too
 			if (f.matched())
@@ -664,7 +636,7 @@ final class ProfitFlipsView
 						k -> new ItemStats(k, f.itemId, f.linked != null ? linkedName(f) : panel.nameOf(f.itemId))).add(f);
 			}
 		}
-		for (FlipTracker.Flip f : flips)
+		for (Flip f : flips)
 		{
 			ItemStats st = byItem.get(itemKey(f));
 			if (st != null) st.all.add(f);
@@ -758,7 +730,7 @@ final class ProfitFlipsView
 		// The newest flip's icon, with how many of its item went through all the card's flips
 		LinkedIcon icon = linkedIcon(st.linked);
 		long shown = 0;
-		for (FlipTracker.Flip f : st.recent)
+		for (Flip f : st.recent)
 		{
 			long[] sold = byItem(f.linked.sells).get(icon.itemId);
 			long[] bought = byItem(f.linked.buys).get(icon.itemId);
@@ -769,7 +741,7 @@ final class ProfitFlipsView
 	}
 
 	/** A flip's profit per hour held, when both its buy and its sale times are known. */
-	private static void addPerHour(Details details, FlipTracker.Flip flip)
+	private static void addPerHour(Details details, Flip flip)
 	{
 		if (flip.buyTime > 0 && flip.sellTime > flip.buyTime)
 		{

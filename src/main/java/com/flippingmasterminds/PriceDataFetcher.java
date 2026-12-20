@@ -1,19 +1,11 @@
 package com.flippingmasterminds;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.google.gson.*;
 import lombok.extern.slf4j.Slf4j;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-
-import java.io.IOException;
-import java.io.Reader;
+import okhttp3.*;
+import java.io.*;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 @Slf4j
 class PriceDataFetcher
@@ -102,10 +94,7 @@ class PriceDataFetcher
 					complete = false;
 				}
 			}
-			else
-			{
-				complete = false;
-			}
+			else complete = false;
 		}
 		if (meta == null || nowMs - metaFetchedAt >= META_TTL_MS)
 		{
@@ -124,10 +113,7 @@ class PriceDataFetcher
 					complete = false;
 				}
 			}
-			else
-			{
-				complete = false;
-			}
+			else complete = false;
 		}
 
 		return new FetchResult(market, latestResult, day, week, month, year, meta, complete);
@@ -155,26 +141,26 @@ class PriceDataFetcher
 		year  = new PriceAndVolume(y.prices, dailyVolume);
 	}
 
-	LatestPriceResult fetchLatestPrices(String urlStr) throws IOException
+	/** The wiki's JSON reply to {@code url}, read as {@code type}. */
+	private <T> T get(String url, Class<T> type) throws IOException
 	{
-		Request request = new Request.Builder()
-				.url(urlStr)
-				.header("User-Agent", USER_AGENT)
-				.build();
-
+		Request request = new Request.Builder().url(url).header("User-Agent", USER_AGENT).build();
 		try (Response response = httpClient.newCall(request).execute())
 		{
 			if (!response.isSuccessful() || response.body() == null)
 			{
-				throw new IOException("Failed to fetch latest prices: " + response.code());
+				throw new IOException("Failed to fetch " + url + ": " + response.code());
 			}
-
 			try (Reader reader = response.body().charStream())
 			{
-				JsonObject root = gson.fromJson(reader, JsonObject.class);
-				return parseLatest(root.getAsJsonObject("data"), Instant.now().getEpochSecond());
+				return gson.fromJson(reader, type);
 			}
 		}
+	}
+
+	LatestPriceResult fetchLatestPrices(String urlStr) throws IOException
+	{
+		return parseLatest(get(urlStr, JsonObject.class).getAsJsonObject("data"), Instant.now().getEpochSecond());
 	}
 
 	/**
@@ -236,81 +222,37 @@ class PriceDataFetcher
 
 	PriceAndVolume fetchPricesAndVolume(String urlStr) throws IOException
 	{
-		Request request = new Request.Builder()
-				.url(urlStr)
-				.header("User-Agent", USER_AGENT)
-				.build();
-
-		try (Response response = httpClient.newCall(request).execute())
+		Map<Integer, Long> prices = new HashMap<>();
+		Map<Integer, Long> volume = new HashMap<>();
+		JsonObject data = get(urlStr, JsonObject.class).getAsJsonObject("data");
+		for (String key : data.keySet())
 		{
-			if (!response.isSuccessful() || response.body() == null)
+			try
 			{
-				throw new IOException("Failed to fetch prices: " + response.code());
-			}
-
-			try (Reader reader = response.body().charStream())
-			{
-				Map<Integer, Long> prices = new HashMap<>();
-				Map<Integer, Long> volume = new HashMap<>();
-				JsonObject root = gson.fromJson(reader, JsonObject.class);
-				JsonObject data = root.getAsJsonObject("data");
-
-				for (String key : data.keySet())
+				int id = Integer.parseInt(key);
+				JsonObject obj = data.getAsJsonObject(key);
+				if (longOrNull(obj, "avgHighPrice") != null && longOrNull(obj, "avgLowPrice") != null)
 				{
-					try
-					{
-						int id  = Integer.parseInt(key);
-						JsonObject obj = data.getAsJsonObject(key);
-
-						if (obj.has("avgHighPrice") && obj.has("avgLowPrice")
-								&& !obj.get("avgHighPrice").isJsonNull()
-								&& !obj.get("avgLowPrice").isJsonNull())
-						{
-							double h = obj.get("avgHighPrice").getAsDouble();
-							double l = obj.get("avgLowPrice").getAsDouble();
-							prices.put(id, Math.round((h + l) / 2.0));
-						}
-
-						long vol = 0;
-						if (obj.has("highPriceVolume") && !obj.get("highPriceVolume").isJsonNull())
-						{
-							vol += obj.get("highPriceVolume").getAsLong();
-						}
-						if (obj.has("lowPriceVolume") && !obj.get("lowPriceVolume").isJsonNull())
-						{
-							vol += obj.get("lowPriceVolume").getAsLong();
-						}
-						if (vol > 0) volume.put(id, vol);
-					}
-					catch (Exception e)
-					{
-						log.debug("Skipping item {} in timestamped prices: {}", key, e.getMessage());
-					}
+					double h = obj.get("avgHighPrice").getAsDouble();
+					double l = obj.get("avgLowPrice").getAsDouble();
+					prices.put(id, Math.round((h + l) / 2.0));
 				}
-				return new PriceAndVolume(prices, volume);
+				Long hv = longOrNull(obj, "highPriceVolume");
+				Long lv = longOrNull(obj, "lowPriceVolume");
+				long vol = (hv != null ? hv : 0) + (lv != null ? lv : 0);
+				if (vol > 0) volume.put(id, vol);
+			}
+			catch (Exception e)
+			{
+				log.debug("Skipping item {} in timestamped prices: {}", key, e.getMessage());
 			}
 		}
+		return new PriceAndVolume(prices, volume);
 	}
 
 	Map<Integer, ItemMeta> fetchItemMeta(String urlStr) throws IOException
 	{
-		Request request = new Request.Builder()
-				.url(urlStr)
-				.header("User-Agent", USER_AGENT)
-				.build();
-
-		try (Response response = httpClient.newCall(request).execute())
-		{
-			if (!response.isSuccessful() || response.body() == null)
-			{
-				throw new IOException("Failed to fetch item meta: " + response.code());
-			}
-
-			try (Reader reader = response.body().charStream())
-			{
-				return parseMapping(gson.fromJson(reader, JsonArray.class));
-			}
-		}
+		return parseMapping(get(urlStr, JsonArray.class));
 	}
 
 	/** Parse the wiki {@code /mapping} response: an array of {@code {id, name, limit, ...}} objects. */

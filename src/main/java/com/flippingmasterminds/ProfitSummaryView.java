@@ -1,21 +1,17 @@
 package com.flippingmasterminds;
 
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.*;
 import net.runelite.client.util.QuantityFormatter;
-
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.awt.event.*;
+import java.time.*;
 import java.util.List;
-
 import com.flippingmasterminds.ProfitPanel.Period;
 import com.flippingmasterminds.ProfitWidgets.CrispLabel;
 import com.flippingmasterminds.ProfitWidgets.FitHeightPanel;
+import com.flippingmasterminds.FlipTracker.Flip;
+import com.flippingmasterminds.FlipTracker.Snapshot;
 
 import static com.flippingmasterminds.ProfitFormat.*;
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -33,7 +29,7 @@ final class ProfitSummaryView
 		this.panel = panel;
 	}
 
-	void rebuildSummary(FlipTracker.Snapshot s, List<FlipTracker.Flip> flips,
+	void rebuildSummary(Snapshot s, List<Flip> flips,
 						List<FlipTracker.Position> positions)
 	{
 		panel.summaryPanel.removeAll();
@@ -41,10 +37,7 @@ final class ProfitSummaryView
 		// Period chooser, and the timeline for a custom range
 		// Two rows of three, so every name fits at the panel's width
 		JPanel chips = new FitHeightPanel(new GridLayout(2, 3, 2, 2));
-		for (Period p : Period.values())
-		{
-			chips.add(new Chip(p));
-		}
+		for (Period p : Period.values()) chips.add(new Chip(p));
 		panel.summaryPanel.add(chips);
 		panel.summaryPanel.add(Box.createVerticalStrut(6));
 		if (panel.period == Period.CUSTOM)
@@ -60,7 +53,7 @@ final class ProfitSummaryView
 		long tax = 0;
 		int count = 0;
 		int wins = 0;
-		for (FlipTracker.Flip f : flips)
+		for (Flip f : flips)
 		{
 			if (!f.matched()) continue;
 			profit += f.profit();
@@ -117,7 +110,7 @@ final class ProfitSummaryView
 		{
 			long[] profits = new long[listed];
 			int i = listed;
-			for (FlipTracker.Flip f : flips)
+			for (Flip f : flips)
 			{
 				// Listed newest first; the curve runs oldest first
 				if (f.matched()) profits[--i] = f.profit();
@@ -202,7 +195,7 @@ final class ProfitSummaryView
 		JLabel eye = new JLabel(panel.statsHidden ? MarketIcons.EYE_SHUT : MarketIcons.EYE_OPEN);
 		eye.setToolTipText(panel.statsHidden ? "Show Per flip, Win rate, In stock and Long-term if sold"
 				: "Hide Per flip, Win rate, In stock and Long-term if sold");
-		eye.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		eye.setCursor(HAND);
 		eye.addMouseListener(new MouseAdapter()
 		{
 			@Override
@@ -218,7 +211,7 @@ final class ProfitSummaryView
 	}
 
 	/** When the session started and how long it has run, with a button to start a new one. */
-	private JPanel sessionRow(FlipTracker.Snapshot s)
+	private JPanel sessionRow(Snapshot s)
 	{
 		JLabel since = smallLabel(periodDates(s), Color.GRAY);
 		JLabel reset = pillButton("Reset", accent(), () ->
@@ -234,7 +227,7 @@ final class ProfitSummaryView
 	}
 
 	/** The dates the chosen period covers: "Thu 19 Nov 2026", "12 Nov - 19 Nov", "Since 14:02". */
-	private String periodDates(FlipTracker.Snapshot s)
+	private String periodDates(Snapshot s)
 	{
 		ZoneId zone = ZoneId.systemDefault();
 		LocalDate today = LocalDate.now(zone);
@@ -258,7 +251,7 @@ final class ProfitSummaryView
 						+ (panel.customTo.getYear() != today.getYear() ? " " + panel.customTo.getYear() : "");
 			default:
 				long oldest = Long.MAX_VALUE;
-				for (FlipTracker.Flip f : s.flips)
+				for (Flip f : s.flips)
 				{
 					if (f.sellTime > 0) oldest = Math.min(oldest, f.sellTime);
 				}
@@ -279,7 +272,7 @@ final class ProfitSummaryView
 			setFont(FontManager.getRunescapeSmallFont());
 			setForeground(active ? (shown.gilded() ? GILDED_INK : p == Period.CUSTOM ? accent() : Color.WHITE) : Color.GRAY);
 			setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
-			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			setCursor(HAND);
 			addMouseListener(new MouseAdapter()
 			{
 				@Override
@@ -316,9 +309,7 @@ final class ProfitSummaryView
 		{
 			if (active)
 			{
-				Graphics2D g2 = (Graphics2D) g.create();
-				g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-				g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+				Graphics2D g2 = smooth(g);
 				if (shown.gilded()) g2.setPaint(goldFoil(getHeight()));
 				else g2.setColor(shown == ProfitTheme.DEFAULT ? ColorScheme.MEDIUM_GRAY_COLOR : shown.selected());
 				g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);

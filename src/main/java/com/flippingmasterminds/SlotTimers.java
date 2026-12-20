@@ -1,9 +1,7 @@
 package com.flippingmasterminds;
 
 import net.runelite.client.config.ConfigManager;
-
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 /**
  * When each GE slot's offer last did something: when it was placed, or when it last traded.

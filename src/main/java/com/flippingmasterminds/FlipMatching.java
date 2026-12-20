@@ -6,12 +6,10 @@ import com.flippingmasterminds.FlipTracker.Flip;
 import com.flippingmasterminds.FlipTracker.Lot;
 import com.flippingmasterminds.FlipTracker.SlotProgress;
 import com.flippingmasterminds.FlipTracker.Totals;
-
 import java.util.ArrayList;
 import java.util.List;
 
-import static com.flippingmasterminds.FlipTracker.MAX_FLIPS;
-import static com.flippingmasterminds.FlipTracker.share;
+import static com.flippingmasterminds.FlipTracker.*;
 
 /**
  * How {@link FlipTracker} matches trades against a ledger's stock: buys go into lots, and a

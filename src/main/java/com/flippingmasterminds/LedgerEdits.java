@@ -9,14 +9,10 @@ import com.flippingmasterminds.FlipTracker.LinkSource;
 import com.flippingmasterminds.FlipTracker.Linked;
 import com.flippingmasterminds.FlipTracker.Lot;
 import com.flippingmasterminds.FlipTracker.Part;
-
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 
-import static com.flippingmasterminds.FlipTracker.MAX_FLIPS;
-import static com.flippingmasterminds.FlipTracker.share;
+import static com.flippingmasterminds.FlipTracker.*;
 
 /**
  * The changes the player makes to a ledger by hand: long-term holds, stock removed, and flips
@@ -229,10 +225,7 @@ final class LedgerEdits
 					left -= n;
 				}
 			}
-			else if (src.buy)
-			{
-				linked.buys.add(takeFromLot(d, findLot(d, src.id), src.quantity));
-			}
+			else if (src.buy) linked.buys.add(takeFromLot(d, findLot(d, src.id), src.quantity));
 			else
 			{
 				Flip sale = null;

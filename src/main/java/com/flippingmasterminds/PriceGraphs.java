@@ -1,27 +1,12 @@
 package com.flippingmasterminds;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.*;
 import lombok.extern.slf4j.Slf4j;
-import okhttp3.Call;
-import okhttp3.Callback;
-import okhttp3.HttpUrl;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
-
+import okhttp3.*;
 import javax.swing.SwingUtilities;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -208,10 +193,7 @@ class PriceGraphs
 		if (waiting == null) return;
 		SwingUtilities.invokeLater(() ->
 		{
-			for (Consumer<Series> done : waiting)
-			{
-				done.accept(series);
-			}
+			for (Consumer<Series> done : waiting) done.accept(series);
 		});
 	}
 
