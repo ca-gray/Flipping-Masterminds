@@ -150,7 +150,7 @@ public interface FlippingMastermindsConfig extends Config
 	@ConfigItem(
 			keyName = "showVolume",
 			name = "Show Volume",
-			description = "Show the number of items traded over the time range",
+			description = "Show the number of items traded over the last 24 hours",
 			position = 5,
 			section = marketSection
 	)

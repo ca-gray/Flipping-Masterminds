@@ -332,13 +332,7 @@ public class BuyLimitPanel extends JPanel
 
 	private void addEmptyMessage(String text)
 	{
-		JPanel empty = new JPanel(new GridBagLayout());
-		empty.setBorder(BorderFactory.createEmptyBorder(30, 10, 30, 10));
-		// HTML with a fixed width lets longer messages wrap instead of running off the panel.
-		JLabel emptyLabel = new JLabel("<html><div style='text-align:center;width:150px'>" + text + "</div></html>");
-		emptyLabel.setForeground(Color.GRAY);
-		empty.add(emptyLabel);
-		listPanel.add(empty);
+		listPanel.add(ProfitStyle.emptyMessage(text));
 	}
 
 	private final PendingIcons pendingIcons = new PendingIcons();

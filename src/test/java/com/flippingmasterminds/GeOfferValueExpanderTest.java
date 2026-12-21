@@ -1,6 +1,10 @@
 package com.flippingmasterminds;
 
 import org.junit.Test;
+import net.runelite.api.*;
+import net.runelite.api.widgets.*;
+import java.lang.reflect.Proxy;
+import java.util.function.BiFunction;
 
 import static org.junit.Assert.*;
 
@@ -70,5 +74,50 @@ public class GeOfferValueExpanderTest
 		assertEquals(Long.valueOf(130_350_000L), GeOfferValueExpander.match("130.4", "M", new long[]{130_350_000L}));
 		assertNull(GeOfferValueExpander.match("130.3", "M", new long[]{130_500_000L}));
 		assertEquals(Long.valueOf(2_000_000_000L), GeOfferValueExpander.match("2", "B", new long[]{2_000_000_000L}));
+	}
+
+	@Test
+	public void turningItOffOnlyPutsBackTextThatIsStillOurs()
+	{
+		String[] text = {"130.3M coins"};
+		boolean[] on = {true};
+		Widget slot = fake(Widget.class, (name, args) ->
+		{
+			if (name.equals("setText")) text[0] = (String) args[0];
+			return name.equals("getText") ? text[0] : name.equals("getType") ? (Object) WidgetType.TEXT : null;
+		});
+		GrandExchangeOffer offer = fake(GrandExchangeOffer.class, (name, args) ->
+				name.equals("getState") ? GrandExchangeOfferState.BUYING : name.equals("getPrice") ? (Object) 130_311_121L : null);
+		Client client = fake(Client.class, (name, args) -> name.equals("getWidget") ? slot
+				: name.equals("getGrandExchangeOffers") ? new GrandExchangeOffer[]{offer} : null);
+		FlippingMastermindsConfig config = fake(FlippingMastermindsConfig.class, (name, args) -> on[0]);
+
+		GeOfferValueExpander e = new GeOfferValueExpander(client, config);
+		e.tick();
+		assertEquals("130,311,121 coins", text[0]);
+		on[0] = false;
+		e.tick();
+		assertEquals("130.3M coins", text[0]);
+
+		on[0] = true;
+		GeOfferValueExpander again = new GeOfferValueExpander(client, config);
+		again.tick();
+		text[0] = "250 coins";
+		on[0] = false;
+		again.tick();
+		assertEquals("the game's newer text stays", "250 coins", text[0]);
+	}
+
+	private static <T> T fake(Class<T> type, BiFunction<String, Object[], Object> answer)
+	{
+		return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) ->
+		{
+			if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+			if (method.getName().equals("equals")) return proxy == args[0];
+			Object a = answer.apply(method.getName(), args);
+			if (a != null) return a;
+			Class<?> r = method.getReturnType();
+			return r == boolean.class ? (Object) false : r == int.class ? (Object) 0 : r == long.class ? (Object) 0L : null;
+		}));
 	}
 }

@@ -26,7 +26,7 @@ class PriceDataFetcher
 	// Cached between refreshes; only touched from the single fetch thread.
 	/** The market the cached data below belongs to. */
 	private Market cachedMarket;
-	private PriceAndVolume day, week, month, year;
+	private Map<Integer, Long> day, week, month, year, volume;
 	private long snapshotsFetchedAt;
 	private Map<Integer, ItemMeta> meta;
 	private long metaFetchedAt;
@@ -61,7 +61,7 @@ class PriceDataFetcher
 			log.warn("Not fetching prices for {}: it has no wiki prices", market);
 			Map<Integer, Long> none = new HashMap<>();
 			return new FetchResult(market, new LatestPriceResult(none, none, none, none, none),
-					null, null, null, null, null, false);
+					null, null, null, null, null, null, false);
 		}
 
 		if (market != cachedMarket)
@@ -116,7 +116,7 @@ class PriceDataFetcher
 			else complete = false;
 		}
 
-		return new FetchResult(market, latestResult, day, week, month, year, meta, complete);
+		return new FetchResult(market, latestResult, day, week, month, year, volume, meta, complete);
 	}
 
 	/** Whether something that last failed at {@code failedAt} (0 for never) may be tried again. */
@@ -128,17 +128,17 @@ class PriceDataFetcher
 	private void refreshSnapshots(Market market) throws IOException
 	{
 		long now = Instant.now().getEpochSecond();
-		PriceAndVolume d = fetchPricesAndVolume(makeUrl1h(market, now, 86_400));
-		PriceAndVolume w = fetchPricesAndVolume(makeUrl1h(market, now, 604_800));
-		PriceAndVolume m = fetchPricesAndVolume(makeUrl24h(market, now, 2_629_743));
-		PriceAndVolume y = fetchPricesAndVolume(makeUrl24h(market, now, 31_556_926));
-		// The snapshots above only cover a single bucket at the start of each window,
-		// so every range uses the trailing 24h volume instead.
-		Map<Integer, Long> dailyVolume = fetchPricesAndVolume(market.url("24h")).volume;
-		day   = new PriceAndVolume(d.prices, dailyVolume);
-		week  = new PriceAndVolume(w.prices, dailyVolume);
-		month = new PriceAndVolume(m.prices, dailyVolume);
-		year  = new PriceAndVolume(y.prices, dailyVolume);
+		Map<Integer, Long> d = fetchPricesAndVolume(makeUrl1h(market, now, 86_400)).prices;
+		Map<Integer, Long> w = fetchPricesAndVolume(makeUrl1h(market, now, 604_800)).prices;
+		Map<Integer, Long> m = fetchPricesAndVolume(makeUrl24h(market, now, 2_629_743)).prices;
+		Map<Integer, Long> y = fetchPricesAndVolume(makeUrl24h(market, now, 31_556_926)).prices;
+		// The snapshots above only cover a single bucket at the start of each window, so the
+		// volume is always the last 24 hours'
+		volume = fetchPricesAndVolume(market.url("24h")).volume;
+		day = d;
+		week = w;
+		month = m;
+		year = y;
 	}
 
 	/** The wiki's JSON reply to {@code url}, read as {@code type}. */
@@ -299,10 +299,10 @@ class PriceDataFetcher
 	static class FetchResult
 	{
 		final LatestPriceResult latest;
-		final PriceAndVolume day;
-		final PriceAndVolume week;
-		final PriceAndVolume month;
-		final PriceAndVolume year;
+		/** Prices at the start of each range. */
+		final Map<Integer, Long> day, week, month, year;
+		/** Items traded in the last 24 hours. */
+		final Map<Integer, Long> volume;
 		final Map<Integer, ItemMeta> itemMeta;
 		/** False if the snapshots or item names could not be refreshed; they may then be old or null. */
 		final boolean complete;
@@ -311,9 +311,9 @@ class PriceDataFetcher
 		final Market market;
 
 		FetchResult(Market market, LatestPriceResult latest,
-					PriceAndVolume day, PriceAndVolume week,
-					PriceAndVolume month, PriceAndVolume year,
-					Map<Integer, ItemMeta> itemMeta, boolean complete)
+					Map<Integer, Long> day, Map<Integer, Long> week,
+					Map<Integer, Long> month, Map<Integer, Long> year,
+					Map<Integer, Long> volume, Map<Integer, ItemMeta> itemMeta, boolean complete)
 		{
 			this.market = market;
 			this.complete = complete;
@@ -322,6 +322,7 @@ class PriceDataFetcher
 			this.week     = week;
 			this.month    = month;
 			this.year     = year;
+			this.volume   = volume;
 			this.itemMeta = itemMeta;
 		}
 	}

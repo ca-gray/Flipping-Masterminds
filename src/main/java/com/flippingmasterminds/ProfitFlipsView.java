@@ -136,39 +136,38 @@ final class ProfitFlipsView
 		});
 	}
 
-	/** Says which horizon the list is cut down to, with the way back to every flip. */
-	void addHorizonFilterBar()
+	/** The way back to every flip: {@code clear} lifts the filter. */
+	private JLabel showAll(Runnable clear)
 	{
-		JLabel clear = smallLabel("Show all", accent());
-		clear.setCursor(HAND);
-		clear.addMouseListener(new MouseAdapter()
+		JLabel label = smallLabel("Show all", accent());
+		label.setCursor(HAND);
+		label.addMouseListener(new MouseAdapter()
 		{
 			@Override
 			public void mousePressed(MouseEvent e)
 			{
-				panel.horizonFilter = null;
+				clear.run();
 				panel.flipPage = 0;
 				panel.rebuild();
 			}
 		});
+		return label;
+	}
+
+	/** Says which horizon the list is cut down to, with the way back to every flip. */
+	void addHorizonFilterBar()
+	{
+		JLabel clear = showAll(() -> panel.horizonFilter = null);
 		panel.addHeader(smallLabel(panel.horizonFilter.label + " only", Color.WHITE), clear);
 	}
 
 	/** Says which item the list is cut down to, with the way back to every flip. */
 	private void addItemFilterBar()
 	{
-		JLabel clear = smallLabel("Show all", accent());
-		clear.setCursor(HAND);
-		clear.addMouseListener(new MouseAdapter()
+		JLabel clear = showAll(() ->
 		{
-			@Override
-			public void mousePressed(MouseEvent e)
-			{
-				panel.flipItemFilter = null;
-				panel.itemsReturn = null;
-				panel.flipPage = 0;
-				panel.rebuild();
-			}
+			panel.flipItemFilter = null;
+			panel.itemsReturn = null;
 		});
 		String key = panel.flipItemFilter;
 		String name = key.startsWith("L") ? key.substring(1) : panel.nameOf(Integer.parseInt(key.substring(1)));

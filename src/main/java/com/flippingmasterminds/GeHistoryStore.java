@@ -300,6 +300,12 @@ class GeHistoryStore
 		save();
 	}
 
+	/** Trades just collected that the game's list doesn't have yet, newest first. */
+	List<GeHistoryEntry> waiting()
+	{
+		return new ArrayList<>(current().live);
+	}
+
 	static class SyncResult
 	{
 		/** When each native row happened (same order as the native list), 0 if unknown. */

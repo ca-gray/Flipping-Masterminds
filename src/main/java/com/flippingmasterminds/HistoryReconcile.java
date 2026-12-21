@@ -4,6 +4,7 @@ import com.flippingmasterminds.FlipTracker.Data;
 import com.flippingmasterminds.FlipTracker.Flip;
 import com.flippingmasterminds.FlipTracker.HistoryUpdate;
 import com.flippingmasterminds.FlipTracker.Lot;
+import com.flippingmasterminds.FlipTracker.SlotProgress;
 import java.util.*;
 import java.util.List;
 
@@ -50,7 +51,8 @@ final class HistoryReconcile
 		List<GeHistoryEntry> rows = new ArrayList<>(newestFirst);
 		Collections.reverse(rows);
 		boolean[] known = knownRows(data, market, rows);
-		Map<Integer, List<Flip>> linked = linkSales(data, market, rows);
+		Map<Integer, List<Flip>> linked = linkSales(data, market, rows, known);
+		SlotProgress[] begun = begunHere(data, market, rows, known);
 		Map<Integer, Deque<HistoryStock>> stock = new HashMap<>();
 
 		long lastTime = 0;
@@ -68,7 +70,11 @@ final class HistoryReconcile
 			}
 			if (known[i]) continue;
 
-			data.handled.merge(LedgerRules.tradeKey(market, row.buy, row.itemId, row.quantity), 1, Integer::sum);
+			if (begun[i] != null)
+			{
+				row = rest(row, begun[i]);
+				if (row == null) continue;
+			}
 			if (row.buy)
 			{
 				stock.computeIfAbsent(row.itemId, k -> new ArrayDeque<>())
@@ -103,6 +109,7 @@ final class HistoryReconcile
 				save = true;
 			}
 		}
+		save |= recount(data, market, rows);
 		if (update.any())
 		{
 			data.lots.sort(Comparator.comparingLong(l -> l.time));
@@ -134,8 +141,69 @@ final class HistoryReconcile
 		return known;
 	}
 
-	/** The history row (oldest first) of each sale with no recorded buy. */
-	private static Map<Integer, List<Flip>> linkSales(Data data, Market market, List<GeHistoryEntry> rows)
+	/**
+	 * Count this economy's trades afresh: every row listed is now in the ledger, and so is any
+	 * finished offer still in its slot. Trades no longer listed are forgotten, or they would be
+	 * taken for later ones just like them.
+	 *
+	 * @return whether the counts changed
+	 */
+	private static boolean recount(Data data, Market market, List<GeHistoryEntry> rows)
+	{
+		Map<String, Integer> before = new HashMap<>(data.handled);
+		data.handled.keySet().removeIf(k -> LedgerRules.isKeyOf(market, k));
+		for (GeHistoryEntry row : rows) LedgerRules.count(data, market, row.buy, row.itemId, row.quantity);
+		Map<Integer, SlotProgress> slots = data.slotsOf(market, false);
+		if (slots != null)
+		{
+			for (SlotProgress p : slots.values())
+			{
+				if (p.finished && p.traded > 0) LedgerRules.count(data, market, p.buy, p.itemId, p.traded);
+			}
+		}
+		return !before.equals(data.handled);
+	}
+
+	/**
+	 * The offer each row finished, where part of it was recorded here before the rest traded on
+	 * another device. Those rows have no time, as RuneLite didn't see them collected. The offers
+	 * are forgotten after: once out of their slot, they are in the history or never will be.
+	 */
+	private static SlotProgress[] begunHere(Data data, Market market, List<GeHistoryEntry> rows, boolean[] known)
+	{
+		SlotProgress[] begun = new SlotProgress[known.length];
+		for (SlotProgress p : data.left)
+		{
+			if (p.market != market) continue;
+			for (int i = known.length - 1; i >= 0; i--)
+			{
+				GeHistoryEntry row = rows.get(i);
+				if (known[i] || begun[i] != null || row.timestamp > 0 || row.buy != p.buy || row.itemId != p.itemId
+						|| row.quantity < p.traded || row.quantity > p.total) continue;
+				begun[i] = p;
+				break;
+			}
+		}
+		data.left.removeIf(p -> p.market == market);
+		return begun;
+	}
+
+	/** What a row traded beyond the part of its offer already recorded, or null if nothing. */
+	private static GeHistoryEntry rest(GeHistoryEntry row, SlotProgress p)
+	{
+		int n = row.quantity - p.traded;
+		if (n == 0) return null;
+		// The history lists sales after tax
+		long had = row.buy ? p.spent : p.spent - GeTax.perItem(p.itemId, p.spent / p.traded) * p.traded;
+		long total = Math.max(0, row.total - had);
+		return new GeHistoryEntry(row.buy, row.itemId, n, total, total / n, row.timestamp);
+	}
+
+	/**
+	 * The history row (oldest first) of each sale with no recorded buy. A row's time is when it was
+	 * collected, which can be long after it sold, so the nearest recorded row after the sale is taken.
+	 */
+	private static Map<Integer, List<Flip>> linkSales(Data data, Market market, List<GeHistoryEntry> rows, boolean[] known)
 	{
 		Map<Integer, List<Flip>> linked = new HashMap<>();
 		int[] room = new int[rows.size()];
@@ -144,12 +212,14 @@ final class HistoryReconcile
 		{
 			if (flip.market() != market || flip.matched()) continue;
 			int best = -1;
-			long bestGap = SAME_TRADE_MS;
+			long bestGap = Long.MAX_VALUE;
 			for (int i = 0; i < room.length; i++)
 			{
 				GeHistoryEntry row = rows.get(i);
 				if (row.buy || row.itemId != flip.itemId || room[i] < flip.quantity || row.timestamp <= 0) continue;
-				long gap = Math.abs(row.timestamp - flip.sellTime);
+				long after = row.timestamp - flip.sellTime;
+				long gap = Math.abs(after);
+				if (gap > SAME_TRADE_MS && (after < 0 || !known[i])) continue;
 				if (gap <= bestGap)
 				{
 					best = i;

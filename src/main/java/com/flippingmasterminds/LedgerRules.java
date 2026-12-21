@@ -54,7 +54,23 @@ final class LedgerRules
 		d.lots.removeIf(l -> l == null || l.quantity <= 0);
 		d.flips.removeIf(f -> f == null || f.quantity <= 0);
 		d.archived.removeIf(t -> t == null);
+		if (d.left == null) d.left = new ArrayList<>();
+		d.left.removeIf(p -> p == null || p.traded <= 0);
 		if (d.handled == null) d.handled = new HashMap<>();
+		if (d.version < Data.HARDCORE_APART)
+		{
+			// Hardcore trades were counted with the normal ones: which are which isn't known, so both
+			// keep them all until their GE history is next read
+			if (d.historyRead(Market.HARDCORE) > 0 || LedgerViews.hasTrades(d, Market.HARDCORE))
+			{
+				for (Map.Entry<String, Integer> e : new HashMap<>(d.handled).entrySet())
+				{
+					if (isKeyOf(Market.OSRS, e.getKey())) d.handled.put(Market.HARDCORE.name() + ":" + e.getKey(), e.getValue());
+				}
+			}
+			d.version = Data.HARDCORE_APART;
+			d.migrated = true;
+		}
 		if (d.nextId < 1) d.nextId = 1;
 		for (Lot l : d.lots) d.nextId = Math.max(d.nextId, l.id + 1);
 		for (Flip f : d.flips) d.nextId = Math.max(d.nextId, f.id + 1);
@@ -84,14 +100,26 @@ final class LedgerRules
 	}
 
 	/**
-	 * How a trade is counted in {@link Data#handled}. Normal and Hardcore worlds' trades have
-	 * always been counted together, unmarked; every other economy's are marked with its id, so
-	 * its GE history is never taken for one already counted elsewhere.
+	 * How a trade is counted in {@link Data#handled}. Normal worlds' trades are unmarked; every
+	 * other economy's are marked with its id, so its GE history is never taken for one already
+	 * counted elsewhere.
 	 */
 	static String tradeKey(Market market, boolean buy, int itemId, int quantity)
 	{
 		String key = (buy ? "b" : "s") + itemId + "x" + quantity;
-		return market == null || market == Market.OSRS || market == Market.HARDCORE ? key : market.name() + ":" + key;
+		return market == null || market == Market.OSRS ? key : market.name() + ":" + key;
+	}
+
+	/** Whether a {@link #tradeKey} is of this economy. */
+	static boolean isKeyOf(Market market, String key)
+	{
+		return market == Market.OSRS ? key.indexOf(':') < 0 : key.startsWith(market.name() + ":");
+	}
+
+	/** Count a trade as in the ledger. */
+	static void count(Data d, Market market, boolean buy, int itemId, int quantity)
+	{
+		d.handled.merge(tradeKey(market, buy, itemId, quantity), 1, Integer::sum);
 	}
 
 	/** How an item's flipping stock leaving by expiry is noted in {@link Data#expired}. */

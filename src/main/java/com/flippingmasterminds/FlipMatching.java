@@ -56,6 +56,8 @@ final class FlipMatching
 			data.lots.add(lot);
 			p.lotId = lot.id;
 		}
+		// Its week starts again with each fill
+		else lot.keptFrom = time;
 		lot.quantity += n;
 		lot.bought += n;
 		lot.cost += coins;

@@ -18,7 +18,7 @@ import java.util.concurrent.*;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.function.Consumer;
-import com.flippingmasterminds.PriceDataFetcher.LatestPriceResult;
+import com.flippingmasterminds.PriceDataFetcher.FetchResult;
 import com.flippingmasterminds.PriceGraphs.Series;
 
 import static com.flippingmasterminds.ProfitStyle.*;
@@ -100,9 +100,6 @@ public class FlippingMastermindsPanel extends PluginPanel
 	private Map<Integer, Long> baseline, day, week, month, year;
 	private Map<Integer, ItemMeta> meta;
 	private Map<Integer, Long> dayVolume    = Collections.emptyMap();
-	private Map<Integer, Long> weekVolume   = Collections.emptyMap();
-	private Map<Integer, Long> monthVolume  = Collections.emptyMap();
-	private Map<Integer, Long> yearVolume   = Collections.emptyMap();
 	/** Latest insta-buy and insta-sell prices, and when each last traded (epoch seconds). */
 	private Map<Integer, Long> latestHigh   = Collections.emptyMap();
 	private Map<Integer, Long> latestLow    = Collections.emptyMap();
@@ -350,7 +347,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 	{
 		baseline = day = week = month = year = null;
 		meta = null;
-		dayVolume = weekVolume = monthVolume = yearVolume = Collections.emptyMap();
+		dayVolume = Collections.emptyMap();
 		latestHigh = latestLow = highTime = lowTime = Collections.emptyMap();
 		resultRows = new ArrayList<>();
 		waitingMovers = null;
@@ -659,11 +656,11 @@ public class FlippingMastermindsPanel extends PluginPanel
 		defaultFieldBorder = minPriceField.getBorder();
 		invalidFieldBorder = invalidBorderFor(minPriceField);
 
-		// Row 3 – Min volume over the range
+		// Row 3 – Min volume over 24 hours
 		lbl.gridy++; fld.gridy++;
 		filterPanel.add(new JLabel("Min volume:"), lbl);
 		minVolumeField = new JTextField("100");
-		minVolumeField.setToolTipText("Fewest items traded over the time range, e.g. 100, 5k");
+		minVolumeField.setToolTipText("Fewest items traded over the last 24 hours, e.g. 100, 5k");
 		filterPanel.add(minVolumeField, fld);
 
 		// Row 4 – Min margin after tax
@@ -765,34 +762,22 @@ public class FlippingMastermindsPanel extends PluginPanel
 	// ── Public data entry point ───────────────────────────────────────────────
 
 	/**
-	 * As below, for prices fetched for {@code forMarket}: ignored if the panel has switched to
-	 * another market since, so a late reply can't show the wrong market's prices.
+	 * Show a fetch's prices: ignored if the panel has switched to another market since, so a late
+	 * reply can't show the wrong market's prices.
 	 */
-	public void updateMovers(
-			Market forMarket,
-			LatestPriceResult latest,
-			Map<Integer, Long> day,
-			Map<Integer, Long> week,
-			Map<Integer, Long> month,
-			Map<Integer, Long> year,
-			Map<Integer, ItemMeta> meta,
-			Map<Integer, Long> dayVolume,
-			Map<Integer, Long> weekVolume,
-			Map<Integer, Long> monthVolume,
-			Map<Integer, Long> yearVolume)
+	void updateMovers(FetchResult prices)
 	{
-		if (forMarket != market) return;
+		if (prices.market != market) return;
 		refreshButton.setEnabled(true);
 		refreshButton.setText("Refresh");
 		if (priceGraphs != null) priceGraphs.forgetStale();
 		// The other tabs keep up while the Market list is paused
-		alertPanel.updateMeta(meta);
-		alertPanel.updatePrices(latest.baseline);
-		buyLimitPanel.updateMeta(meta);
-		profitPanel.updateMeta(meta);
+		alertPanel.updateMeta(prices.itemMeta);
+		alertPanel.updatePrices(prices.latest.baseline);
+		buyLimitPanel.updateMeta(prices.itemMeta);
+		profitPanel.updateMeta(prices.itemMeta);
 
-		Runnable show = () -> showMovers(latest, day, week, month, year, meta,
-				dayVolume, weekVolume, monthVolume, yearVolume);
+		Runnable show = () -> showMovers(prices);
 		// The first prices always show, so a list paused before it loaded isn't left empty
 		if (paused && !refreshClicked && this.meta != null)
 		{
@@ -830,32 +815,19 @@ public class FlippingMastermindsPanel extends PluginPanel
 	}
 
 	/** Put a fetch's prices into the Market list. */
-	private void showMovers(
-			LatestPriceResult latest,
-			Map<Integer, Long> day,
-			Map<Integer, Long> week,
-			Map<Integer, Long> month,
-			Map<Integer, Long> year,
-			Map<Integer, ItemMeta> meta,
-			Map<Integer, Long> dayVolume,
-			Map<Integer, Long> weekVolume,
-			Map<Integer, Long> monthVolume,
-			Map<Integer, Long> yearVolume)
+	private void showMovers(FetchResult prices)
 	{
-		this.baseline    = latest.baseline;
-		this.latestHigh  = latest.high;
-		this.latestLow   = latest.low;
-		this.highTime    = latest.highTime;
-		this.lowTime     = latest.lowTime;
-		this.day         = day;
-		this.week        = week;
-		this.month       = month;
-		this.year        = year;
-		this.meta        = meta;
-		this.dayVolume   = dayVolume   != null ? dayVolume   : Collections.emptyMap();
-		this.weekVolume  = weekVolume  != null ? weekVolume  : Collections.emptyMap();
-		this.monthVolume = monthVolume != null ? monthVolume : Collections.emptyMap();
-		this.yearVolume  = yearVolume  != null ? yearVolume  : Collections.emptyMap();
+		this.baseline    = prices.latest.baseline;
+		this.latestHigh  = prices.latest.high;
+		this.latestLow   = prices.latest.low;
+		this.highTime    = prices.latest.highTime;
+		this.lowTime     = prices.latest.lowTime;
+		this.day         = prices.day;
+		this.week        = prices.week;
+		this.month       = prices.month;
+		this.year        = prices.year;
+		this.meta        = prices.itemMeta;
+		this.dayVolume   = prices.volume != null ? prices.volume : Collections.emptyMap();
 
 		lastUpdatedLabel.setText((paused ? "Paused, updated " : "Updated ") + LocalTime.now().format(TIME_FMT));
 		lastUpdatedLabel.setForeground(Color.GRAY);
@@ -890,6 +862,12 @@ public class FlippingMastermindsPanel extends PluginPanel
 		rebuildResults(false);
 	}
 
+	/** An item's price from its last known buy and sell, however old; 0 if it has neither. */
+	static long lastPrice(long buy, long sell)
+	{
+		return buy > 0 && sell > 0 ? (buy + sell) / 2 : Math.max(buy, sell);
+	}
+
 	/**
 	 * @param keepPlace stay on the page shown (or the last one, if there are fewer now) and its
 	 *                  scroll position, for new prices or a change that doesn't refilter the list
@@ -920,16 +898,14 @@ public class FlippingMastermindsPanel extends PluginPanel
 		if (baseline == null || meta == null) return;
 
 		Map<Integer, Long> snapshot;
-		Map<Integer, Long> volumeMap;
 		switch (timeRange)
 		{
-			case "Week":  snapshot = week;  volumeMap = weekVolume;  rangeShort = "7d";  rangeLong = "the last 7 days";   break;
-			case "Month": snapshot = month; volumeMap = monthVolume; rangeShort = "30d"; rangeLong = "the last 30 days";  break;
-			case "Year":  snapshot = year;  volumeMap = yearVolume;  rangeShort = "1y";  rangeLong = "the last year";     break;
-			default:      snapshot = day;   volumeMap = dayVolume;   rangeShort = "24h"; rangeLong = "the last 24 hours"; break;
+			case "Week":  snapshot = week;  rangeShort = "7d";  rangeLong = "the last 7 days";   break;
+			case "Month": snapshot = month; rangeShort = "30d"; rangeLong = "the last 30 days";  break;
+			case "Year":  snapshot = year;  rangeShort = "1y";  rangeLong = "the last year";     break;
+			default:      snapshot = day;   rangeShort = "24h"; rangeLong = "the last 24 hours"; break;
 		}
 		if (snapshot  == null) snapshot  = Collections.emptyMap();
-		if (volumeMap == null) volumeMap = Collections.emptyMap();
 
 		boolean byMargin = isMarginSort(perf);
 		boolean recommended = perf.equals(RECOMMENDED);
@@ -939,10 +915,13 @@ public class FlippingMastermindsPanel extends PluginPanel
 		// Looking for particular items: show every one that matches, not only those the filters let through
 		boolean picking = !query.isEmpty() || favouritesOnly || slotsOnly;
 		List<Row> rows = new ArrayList<>();
-		for (Map.Entry<Integer, Long> e : baseline.entrySet())
+		// Favourites and slot items are listed even if they haven't traded lately
+		Set<Integer> ids = new HashSet<>(baseline.keySet());
+		if (favouritesOnly) ids.addAll(favourites);
+		if (slotsOnly) ids.addAll(slotItems);
+		for (int id : ids)
 		{
-			int  id        = e.getKey();
-			long curPrice = e.getValue();
+			long curPrice = baseline.getOrDefault(id, lastPrice(latestLow.getOrDefault(id, 0L), latestHigh.getOrDefault(id, 0L)));
 			long snapPrice  = snapshot.getOrDefault(id, -1L);
 
 			if (curPrice <= 0) continue;
@@ -957,7 +936,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 			// only the % change column varies, never which items are shown.
 			if (!picking && (curPrice < min || curPrice > max)) continue;
 
-			long volume = volumeMap.getOrDefault(id, 0L);
+			long volume = dayVolume.getOrDefault(id, 0L);
 			if (!picking && volume < minVol) continue;
 
 			long buy  = latestLow.getOrDefault(id, 0L);
@@ -975,7 +954,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 				long dayAgo = daySnapshot.getOrDefault(id, -1L);
 				double dayMove = dayAgo > 0 ? (curPrice - dayAgo) * 100.0 / dayAgo : 0;
 				pick = Recommend.score(buy, margin, lowTime.get(id), highTime.get(id),
-						dayVolume.getOrDefault(id, 0L), im.limit, dayMove, nowSec);
+						volume, im.limit, dayMove, nowSec);
 			}
 
 			if (picking)
@@ -1001,7 +980,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 
 			Row row = new Row(id, im.name, truncateName(im.name),
 					changePct, changeAbs, volume, snapPrice, curPrice, margin, buy, sell, im.limit,
-					lowTime.get(id), highTime.get(id), dayVolume.getOrDefault(id, 0L));
+					lowTime.get(id), highTime.get(id));
 			row.pick = pick;
 			rows.add(row);
 		}
@@ -1123,8 +1102,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 				showOfferPrices ? tradeTime(r.sell > 0 ? r.sellTime : null, r, nowSec) : null,
 				showVolume ? (r.volume > 0
 						? stat("Volume", compact(r.volume), VALUE_COLOR,
-								QuantityFormatter.formatNumber(r.volume) + " traded over " + rangeLong)
-						: placeholder("Volume", "No trades over " + rangeLong)) : null,
+								QuantityFormatter.formatNumber(r.volume) + " traded over the last 24 hours")
+						: placeholder("Volume", "No trades over the last 24 hours")) : null,
 		};
 		JPanel stats = new JPanel(new GridLayout(0, 3, 6, 6));
 		stats.setOpaque(false);
@@ -1188,7 +1167,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 			offersBox.setLayout(new BoxLayout(offersBox, BoxLayout.Y_AXIS));
 			offersBox.setOpaque(false);
 			long nowMs = System.currentTimeMillis();
-			for (SlotOffer o : mine) offersBox.add(SlotOfferCard.build(o, r.buy, r.sell, r.dayVolume, r.limit, nowMs));
+			for (SlotOffer o : mine) offersBox.add(SlotOfferCard.build(o, r.buy, r.sell, r.volume, r.limit, nowMs));
 			content.add(offersBox, BorderLayout.SOUTH);
 		}
 		showBody(r, body, stats, graphOpen);
@@ -1400,8 +1379,8 @@ public class FlippingMastermindsPanel extends PluginPanel
 	{
 		if (epochSec == null) return placeholder("Traded", "No trade time known");
 		long age = Math.max(0, nowSec - epochSec);
-		PriceAge.Freshness fresh = PriceAge.of(age, r.dayVolume, r.limit);
-		long gap = PriceAge.expectedGap(r.dayVolume, r.limit);
+		PriceAge.Freshness fresh = PriceAge.of(age, r.volume, r.limit);
+		long gap = PriceAge.expectedGap(r.volume, r.limit);
 		String ago = age < 60 ? "Under a minute ago" : ProfitPanel.formatDuration(age * 1000) + " ago";
 		return stat("Traded", CLOCK_FMT.format(toLocal(epochSec)), fresh.color,
 				ago + ", " + fresh.label + ": it usually trades every " + ProfitPanel.formatDuration(gap * 1000));
@@ -1901,6 +1880,7 @@ public class FlippingMastermindsPanel extends PluginPanel
 		final String displayName;
 		final double changePct;
 		final long   changeAbs;
+		/** Items traded in the last 24 hours, whatever the time range: how busy the item is. */
 		final long   volume;
 		final long   snapPrice;
 		final long   curPrice;
@@ -1913,16 +1893,13 @@ public class FlippingMastermindsPanel extends PluginPanel
 		/** When the buy and sell prices last traded, in epoch seconds, or null if not known. */
 		final Long   buyTime;
 		final Long   sellTime;
-		/** Items traded in the last 24 hours, whatever the time range: how busy the item is. */
-		final long   dayVolume;
 		/** Where Recommended lists it: its shuffled score, 0 if it isn't a pick. */
 		double pick;
 
 		Row(int id, String fullName, String displayName,
 			double changePct, long changeAbs, long volume, long snapPrice, long curPrice,
-			Long margin, long buy, long sell, int limit, Long buyTime, Long sellTime, long dayVolume)
+			Long margin, long buy, long sell, int limit, Long buyTime, Long sellTime)
 		{
-			this.dayVolume   = dayVolume;
 			this.buyTime     = buyTime;
 			this.sellTime    = sellTime;
 			this.margin      = margin;

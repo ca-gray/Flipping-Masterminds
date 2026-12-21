@@ -217,6 +217,18 @@ final class ProfitStyle
 		return card;
 	}
 
+	/** What an empty list says instead. */
+	static JPanel emptyMessage(String text)
+	{
+		JPanel empty = new JPanel(new GridBagLayout());
+		empty.setBorder(BorderFactory.createEmptyBorder(30, 10, 30, 10));
+		// HTML with a fixed width lets longer messages wrap instead of running off the panel.
+		JLabel emptyLabel = new JLabel("<html><div style='text-align:center;width:150px'>" + text + "</div></html>");
+		emptyLabel.setForeground(Color.GRAY);
+		empty.add(emptyLabel);
+		return empty;
+	}
+
 	/** A text box that says "Search items" in grey while it's empty. */
 	static JTextField searchBox()
 	{

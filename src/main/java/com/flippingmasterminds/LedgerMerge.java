@@ -194,13 +194,13 @@ final class LedgerMerge
 		{
 			Integer extra = used.remove(offerKey(t.buy, t.itemId, t.time));
 			int quantity = t.quantity + (extra != null ? extra : 0);
-			if (quantity > 0 && t.total >= 0) d.handled.merge(LedgerRules.tradeKey(market, t.buy, t.itemId, quantity), 1, Integer::sum);
+			if (quantity > 0 && t.total >= 0) LedgerRules.count(d, market, t.buy, t.itemId, quantity);
 		}
 		for (Map.Entry<String, Integer> e : used.entrySet())
 		{
 			String[] k = e.getKey().split(":");
 			if (e.getValue() <= 0) continue;
-			d.handled.merge(LedgerRules.tradeKey(market, k[0].equals("b"), Integer.parseInt(k[1]), e.getValue()), 1, Integer::sum);
+			LedgerRules.count(d, market, k[0].equals("b"), Integer.parseInt(k[1]), e.getValue());
 		}
 	}
 
@@ -423,23 +423,27 @@ final class LedgerMerge
 		for (Totals t : from.archived)
 		{
 			if (t.market != market) continue;
-			Totals to = FlipMatching.archivedTotalsIn(d, market);
-			to.profit += t.profit;
-			to.tax += t.tax;
-			to.flips += t.flips;
-			if (t.bigProfits != null)
-			{
-				if (to.bigProfits == null) to.bigProfits = new ArrayList<>();
-				to.bigProfits.addAll(t.bigProfits);
-			}
+			addTotals(d, market, t);
 		}
 		archiveOverflow(d);
 		for (Map.Entry<String, Integer> e : from.handled.entrySet()) d.handled.merge(e.getKey(), e.getValue(), Integer::sum);
 		copyExpired(d, from, market);
 	}
 
+	/** Add archived totals to a ledger's own. */
+	private static void addTotals(Data d, Market market, Totals t)
+	{
+		Totals to = FlipMatching.archivedTotalsIn(d, market);
+		to.profit += t.profit;
+		to.tax += t.tax;
+		to.flips += t.flips;
+		if (t.bigProfits == null) return;
+		if (to.bigProfits == null) to.bigProfits = new ArrayList<>();
+		to.bigProfits.addAll(t.bigProfits);
+	}
+
 	/** Fold the oldest flips into the archived totals while there are more than {@link FlipTracker#MAX_FLIPS}. */
-	private static void archiveOverflow(Data d)
+	static void archiveOverflow(Data d)
 	{
 		while (d.flips.size() > MAX_FLIPS)
 		{
@@ -504,23 +508,8 @@ final class LedgerMerge
 			into.flips.add(copy);
 		}
 		into.flips.sort(Comparator.comparingLong((Flip f) -> f.sellTime).reversed());
-		while (into.flips.size() > MAX_FLIPS)
-		{
-			Flip old = into.flips.remove(into.flips.size() - 1);
-			if (old.matched()) FlipMatching.archivedTotalsIn(into, old.market()).add(old);
-		}
-		for (Totals t : from.archived)
-		{
-			Totals to = FlipMatching.archivedTotalsIn(into, t.market);
-			to.profit += t.profit;
-			to.tax += t.tax;
-			to.flips += t.flips;
-			if (t.bigProfits != null)
-			{
-				if (to.bigProfits == null) to.bigProfits = new ArrayList<>();
-				to.bigProfits.addAll(t.bigProfits);
-			}
-		}
+		archiveOverflow(into);
+		for (Totals t : from.archived) addTotals(into, t.market, t);
 		// Claims on other accounts' stock; none were saved, so no other account has taken them off yet.
 		// Claims on this account's stock are taken off its real lots on the next settle.
 		for (Claim c : from.claims)
@@ -534,6 +523,7 @@ final class LedgerMerge
 		}
 		for (Map.Entry<String, Integer> e : from.handled.entrySet()) into.handled.merge(e.getKey(), e.getValue(), Integer::sum);
 		mergeSlots(from.slots, into.slots, ids);
+		into.left.addAll(from.left);
 		for (Map.Entry<String, Map<Integer, SlotProgress>> e : from.marketSlots.entrySet())
 		{
 			mergeSlots(e.getValue(), into.marketSlots.computeIfAbsent(e.getKey(), k -> new HashMap<>()), ids);

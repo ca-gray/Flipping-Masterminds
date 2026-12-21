@@ -18,12 +18,6 @@ class GeTradeWatcher
 	/** The market of the world those offers are on: Hardcore worlds have their own GE slots. */
 	private Market awaitingMarket;
 
-	/** As below, on a normal world. */
-	GeHistoryEntry onOfferChanged(long account, int slot, GrandExchangeOffer offer, boolean settling)
-	{
-		return onOfferChanged(account, Market.OSRS, slot, offer, settling);
-	}
-
 	/**
 	 * @param market   the market of the world the player is on
 	 * @param settling true while the client is still replaying offer states after login
@@ -55,7 +49,12 @@ class GeTradeWatcher
 				boolean buy = offer.getState() == GrandExchangeOfferState.BOUGHT
 						|| offer.getState() == GrandExchangeOfferState.CANCELLED_BUY;
 				long spent = offer.getSpent();
-				awaitingCollection.put(slot, new GeHistoryEntry(buy, offer.getItemId(), qty, spent, spent / qty, 0));
+				// The game's history lists sales after tax
+				long tax = buy ? 0 : GeTax.perItem(offer.getItemId(), spent / qty) * qty;
+				spent -= tax;
+				GeHistoryEntry trade = new GeHistoryEntry(buy, offer.getItemId(), qty, spent, spent / qty, 0);
+				trade.tax = tax;
+				awaitingCollection.put(slot, trade);
 				return null;
 			case EMPTY:
 				// Login replays EMPTY before each slot's real state; that isn't a collection.

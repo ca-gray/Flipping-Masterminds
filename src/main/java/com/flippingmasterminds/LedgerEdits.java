@@ -277,11 +277,7 @@ final class LedgerEdits
 		int at = 0;
 		while (at < d.flips.size() && d.flips.get(at).sellTime > flip.sellTime) at++;
 		d.flips.add(at, flip);
-		while (d.flips.size() > MAX_FLIPS)
-		{
-			Flip old = d.flips.remove(d.flips.size() - 1);
-			if (old.matched()) FlipMatching.archivedTotalsIn(d, old.market()).add(old);
-		}
+		LedgerMerge.archiveOverflow(d);
 	}
 
 	/**

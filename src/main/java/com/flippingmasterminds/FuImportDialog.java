@@ -745,6 +745,7 @@ final class FuImportDialog
 			// Anything recorded from here on is a trade made during the import, and is kept
 			long since = System.currentTimeMillis();
 			List<Done> results = new ArrayList<>();
+			StringBuilder failed = new StringBuilder();
 			for (int i = 0; i < jobs.size(); i++)
 			{
 				Job job = jobs.get(i);
@@ -754,9 +755,17 @@ final class FuImportDialog
 						: FlipTracker.rebuild(job.account, job.market, since, names, null);
 				for (int[] h : job.held) imported.setHeld(h[0], h[1]);
 				progress.step(done.incrementAndGet());
-				tracker.importInto(job.target.hash, job.name, imported, since);
+				try
+				{
+					tracker.importInto(job.target.hash, job.name, imported, since);
+					results.add(new Done(job, imported.flips, imported.linked, imported.unsold().size()));
+				}
+				catch (IllegalStateException e)
+				{
+					failed.append("<br><br><b>").append(escape(job.target.shortName())).append(" was not imported</b>, as ")
+							.append(e.getMessage()).append(". Nothing in it was changed; try it again in a moment.");
+				}
 				progress.step(done.incrementAndGet());
-				results.add(new Done(job, imported.flips, imported.linked, imported.unsold().size()));
 				// Free the trades as soon as each is in
 				job.account = null;
 				job.imported = null;
@@ -765,15 +774,17 @@ final class FuImportDialog
 			{
 				progress.close();
 				RUNNING.set(false);
-				JOptionPane.showMessageDialog(parent, summary(results), TITLE, JOptionPane.INFORMATION_MESSAGE);
+				JOptionPane.showMessageDialog(parent, summary(results, failed), TITLE,
+						failed.length() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
 			});
 		});
 	}
 
-	/** What went into which account. */
-	private static String summary(List<Done> results)
+	/** What went into which account, and what {@code failed} to. */
+	private static String summary(List<Done> results, CharSequence failed)
 	{
-		StringBuilder text = new StringBuilder("<html><body style='width:400px'>Imported:<ul style='margin-top:0'>");
+		StringBuilder text = new StringBuilder("<html><body style='width:400px'>"
+				+ (results.isEmpty() ? "Nothing was imported." : "Imported:") + "<ul style='margin-top:0'>");
 		int fresh = 0;
 		int held = 0;
 		for (Done d : results)
@@ -791,7 +802,7 @@ final class FuImportDialog
 			held += j.heldItems;
 		}
 		text.append("</ul>");
-		text.append(held == 0 ? "No items were kept long-term; unsold stock is in Activity for 7 days."
+		if (!results.isEmpty()) text.append(held == 0 ? "No items were kept long-term; unsold stock is in Activity for 7 days."
 				: count(held, "item was", "items were") + " kept long-term in all; the rest of the unsold stock "
 				+ "is in Activity for 7 days.");
 		if (fresh > 0)
@@ -799,7 +810,7 @@ final class FuImportDialog
 			text.append("<br><br>").append(fresh == 1 ? "The new account is" : "The new accounts are").append(" listed under the character's name "
 					+ "in the Profit tab, and join").append(fresh == 1 ? "s" : "").append(" the real account on first login with FMM.");
 		}
-		return text.append("</body></html>").toString();
+		return text.append(failed).append("</body></html>").toString();
 	}
 
 	private static String count(int n, String one, String many)

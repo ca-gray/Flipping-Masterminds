@@ -13,25 +13,25 @@ public class BuyLimitTrackerTest
 	public void countsOnlyNewFillsOfTheSameOffer()
 	{
 		int[] last = {4151, 40};
-		assertEquals(10, BuyLimitTracker.newlyFilled(last, 4151, 50));
-		assertEquals(0, BuyLimitTracker.newlyFilled(last, 4151, 40));
+		assertEquals(10, BuyLimitTracker.newlyFilled(last, 4151, 50, 0, 0));
+		assertEquals(0, BuyLimitTracker.newlyFilled(last, 4151, 40, 0, 0));
 	}
 
 	@Test
 	public void fillsWhileLoggedOutAreCountedAgainstTheSavedState()
 	{
 		// 40 bought before logout; offer finished at 100 while offline.
-		assertEquals(60, BuyLimitTracker.newlyFilled(new int[]{4151, 40}, 4151, 100));
+		assertEquals(60, BuyLimitTracker.newlyFilled(new int[]{4151, 40}, 4151, 100, 0, 0));
 	}
 
 	@Test
 	public void newOfferInTheSlotCountsInFull()
 	{
-		assertEquals(25, BuyLimitTracker.newlyFilled(null, 4151, 25));
+		assertEquals(25, BuyLimitTracker.newlyFilled(null, 4151, 25, 0, 0));
 		// Different item in the slot.
-		assertEquals(25, BuyLimitTracker.newlyFilled(new int[]{560, 900}, 4151, 25));
+		assertEquals(25, BuyLimitTracker.newlyFilled(new int[]{560, 900}, 4151, 25, 0, 0));
 		// Same item but the fill went backwards: the old offer was collected, this is a new one.
-		assertEquals(5, BuyLimitTracker.newlyFilled(new int[]{4151, 100}, 4151, 5));
+		assertEquals(5, BuyLimitTracker.newlyFilled(new int[]{4151, 100}, 4151, 5, 0, 0));
 	}
 
 	@Test

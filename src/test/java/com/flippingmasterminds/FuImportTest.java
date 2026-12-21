@@ -104,7 +104,7 @@ public class FuImportTest
 		assertEquals(1, imported.recentLots);
 		assertEquals(1, imported.oldLots);
 		assertEquals(2, imported.unsoldLots());
-		assertEquals(248_400_000, imported.unsoldCost());
+		assertEquals(248_400_000, imported.recentCost + imported.oldCost);
 
 		tracker.ensureAccount(7);
 		tracker.setAccountName(7, "Woox");

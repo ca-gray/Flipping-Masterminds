@@ -97,7 +97,8 @@ class FlipTracker
 		long time;
 		/**
 		 * When its week as flipping stock started, if later than {@link #time}: imported stock
-		 * counts from the import. 0 (as in files saved before it was kept) means from {@link #time}.
+		 * counts from the import, and an offer that fills bit by bit from its last fill.
+		 * 0 (as in files saved before it was kept) means from {@link #time}.
 		 */
 		long keptFrom;
 		/** Part of a long-term hold: only sold from once the item's other stock is gone. */
@@ -375,6 +376,8 @@ class FlipTracker
 		long spent;
 		/** Whether the offer's end has been seen, and its trade counted against the GE history. */
 		boolean finished;
+		/** The economy it was in, once it is in {@link Data#left}. */
+		Market market;
 		/** For a buy, the lot its items go into. */
 		long lotId;
 		/** For a sale, the flips its items made, so later fills add to them. */
@@ -411,6 +414,8 @@ class FlipTracker
 	{
 		/** Ledgers made since {@link #handled} has counted every trade. */
 		static final int COUNTED = 2;
+		/** Ledgers made since Hardcore trades have been counted apart from normal ones. */
+		static final int HARDCORE_APART = 3;
 
 		/** 1 for a ledger from before the counts were kept, as old files are read. */
 		int version = 1;
@@ -442,6 +447,8 @@ class FlipTracker
 		 * plugin can still read the file.
 		 */
 		Map<String, Map<Integer, SlotProgress>> marketSlots;
+		/** Offers gone from their slot before their end was seen, until the GE history is next read. */
+		List<SlotProgress> left;
 		/** Stock this account's sales took from the player's other accounts. */
 		List<Claim> claims;
 		/** Other accounts' claims on this account's stock that have been taken off it. */
@@ -466,7 +473,7 @@ class FlipTracker
 		static Data fresh()
 		{
 			Data d = new Data();
-			d.version = COUNTED;
+			d.version = HARDCORE_APART;
 			d.fillDefaults();
 			return d;
 		}
@@ -474,6 +481,14 @@ class FlipTracker
 		void fillDefaults()
 		{
 			LedgerRules.fillDefaults(this);
+		}
+
+		/** Note an offer no longer in its slot; if it was still going when last seen, it ended on another device. */
+		void leave(Market market, SlotProgress p)
+		{
+			if (p == null || p.finished || p.traded <= 0) return;
+			p.market = market;
+			left.add(p);
 		}
 
 		/** An economy's GE slots; null if it has none yet and {@code create} is false. */
@@ -879,6 +894,7 @@ class FlipTracker
 	private Data readOwn(long hash, boolean retry)
 	{
 		Filepath file = directory != null ? savedAccounts().get(hash) : null;
+		if (file == null && !files.listed) return null;
 		Stamp stamp = AccountFiles.stamp(file);
 		Data d;
 		try
@@ -927,7 +943,7 @@ class FlipTracker
 		{
 			if (data == null || quantity <= 0 || total < 0) return;
 			listing = null;
-			data.handled.merge(LedgerRules.tradeKey(market, buy, itemId, quantity), 1, Integer::sum);
+			LedgerRules.count(data, market, buy, itemId, quantity);
 			LedgerRules.dropStale(data, clock.getAsLong(), time);
 			settleClaims();
 			if (buy)
@@ -972,6 +988,7 @@ class FlipTracker
 			SlotProgress p = slots.get(slot);
 			if (p == null || !p.sameOffer(buy, itemId, total, price, traded))
 			{
+				data.leave(market, p);
 				p = new SlotProgress();
 				p.buy = buy;
 				p.itemId = itemId;
@@ -996,7 +1013,7 @@ class FlipTracker
 			if (finished && !p.finished)
 			{
 				p.finished = true;
-				if (traded > 0) data.handled.merge(LedgerRules.tradeKey(market, buy, itemId, traded), 1, Integer::sum);
+				if (traded > 0) LedgerRules.count(data, market, buy, itemId, traded);
 				save = true;
 			}
 		}
@@ -1025,7 +1042,9 @@ class FlipTracker
 			Map<Integer, SlotProgress> slots = data != null ? data.slotsOf(market, false) : null;
 			if (slots != null)
 			{
-				removed = slots.remove(slot) != null;
+				SlotProgress p = slots.remove(slot);
+				data.leave(market, p);
+				removed = p != null;
 				if (slots.isEmpty() && slots != data.slots) data.marketSlots.remove(market.name());
 			}
 		}
@@ -1082,7 +1101,9 @@ class FlipTracker
 	private boolean settleClaims()
 	{
 		if (data == null) return false;
-		return ClaimSettlement.settle(accountHash, data, savedAccounts(), this::readOther);
+		Map<Long, Filepath> saved = savedAccounts();
+		// An account missing from half a listing would have its claims forgotten
+		return files.listed && ClaimSettlement.settle(accountHash, data, saved, this::readOther);
 	}
 
 	/** What the logged-in account last paid and got for an item, and what its held stock cost. */
@@ -1319,16 +1340,10 @@ class FlipTracker
 	}
 
 	/**
-	 * Stop tracking one offer's unsold stock. No profit or loss is recorded for it.
+	 * Stop tracking one offer's unsold stock, with no profit or loss recorded for it.
 	 *
-	 * @return false if the stock is no longer there
+	 * @return what was taken, so it can be put back; empty if it is no longer there
 	 */
-	boolean removeLot(long account, long lotId)
-	{
-		return !takeLot(account, lotId).isEmpty();
-	}
-
-	/** {@link #removeLot}, saying what was taken so it can be put back. */
 	Removed takeLot(long account, long lotId)
 	{
 		Removed r = new Removed(account);
@@ -1494,23 +1509,8 @@ class FlipTracker
 	 * stock they sold is not put back.
 	 *
 	 * @param idsByAccount flip numbers, by the account holding them
-	 * @return how many flips were removed
+	 * @return what was taken from each account, so it can be put back
 	 */
-	int deleteFlips(Map<Long, Set<Long>> idsByAccount)
-	{
-		int removed = 0;
-		for (Removed r : takeFlips(idsByAccount)) removed += r.flips.size();
-		return removed;
-	}
-
-	/** {@link #deleteFlip(long, long)}, saying what was taken so it can be put back. */
-	Removed takeFlip(long account, long flipId)
-	{
-		List<Removed> taken = takeFlips(Collections.singletonMap(account, Collections.singleton(flipId)));
-		return taken.isEmpty() ? new Removed(account) : taken.get(0);
-	}
-
-	/** {@link #deleteFlips}, saying what was taken from each account so it can be put back. */
 	List<Removed> takeFlips(Map<Long, Set<Long>> idsByAccount)
 	{
 		List<Removed> all = new ArrayList<>();
@@ -1529,6 +1529,13 @@ class FlipTracker
 			if (!r.isEmpty()) all.add(r);
 		}
 		return all;
+	}
+
+	/** {@link #deleteFlip(long, long)}, saying what was taken so it can be put back. */
+	Removed takeFlip(long account, long flipId)
+	{
+		List<Removed> taken = takeFlips(Collections.singletonMap(account, Collections.singleton(flipId)));
+		return taken.isEmpty() ? new Removed(account) : taken.get(0);
 	}
 
 	/** What a delete took out of one account's ledger, to put back with {@link #putBack}. */
@@ -1618,12 +1625,6 @@ class FlipTracker
 		int unsoldLots()
 		{
 			return recentLots + oldLots;
-		}
-
-		/** What all the unsold stock cost. */
-		long unsoldCost()
-		{
-			return recentCost + oldCost;
 		}
 
 		/** The unsold stock per item, in the order each item was first bought. */
@@ -1860,18 +1861,19 @@ class FlipTracker
 	 * @param target an account with a ledger, or {@link #NEW_ACCOUNT} for a placeholder under
 	 *               {@code name} that joins the character's account when it first logs in
 	 * @return the account written to
+	 * @throws IllegalStateException if the account couldn't be backed up or read; it is then unchanged
 	 */
 	long importInto(long target, String name, Imported imported, long since)
 	{
 		Data from = imported.ledger(since);
 		if (target != NEW_ACCOUNT)
 		{
-			backup(target);
-			change(target, d ->
+			if (!backup(target)) throw new IllegalStateException("its flips couldn't be backed up");
+			if (!change(target, d ->
 			{
 				LedgerMerge.importMarket(d, from, imported.market, since, name);
 				return true;
-			});
+			})) throw new IllegalStateException("its flips couldn't be read");
 			return target;
 		}
 		long hash = placeholderHash(name);
@@ -1961,7 +1963,8 @@ class FlipTracker
 			if (found.isEmpty()) return false;
 			// Oldest first, so the first replaces what the account had recorded before it
 			found.sort(Comparator.comparingLong((Long h) -> others.get(h).trackingStart).thenComparingLong(h -> h));
-			backup(hash);
+			// Tried again at the next login
+			if (!backup(hash)) return false;
 			for (long placeholder : found)
 			{
 				Data from = others.get(placeholder);
@@ -1993,24 +1996,28 @@ class FlipTracker
 	/**
 	 * Copy an account's ledger file aside before an import changes it. A copy made before is
 	 * never replaced: a later one gets the time in its name.
+	 *
+	 * @return false if it has a file that couldn't be copied
 	 */
-	private synchronized void backup(long account)
+	synchronized boolean backup(long account)
 	{
 		if (account == accountHash) flush();
 		// The save may have renamed the file
 		listing = null;
 		Filepath file = savedAccounts().get(account);
-		if (file == null) return;
+		if (file == null) return files.listed;
 		String name = file.getFileName() + IMPORT_BACKUP;
 		Filepath copy = directory.joinSegment(name);
 		for (long stamp = System.currentTimeMillis(); copy.exists(); stamp++) copy = directory.joinSegment(name + "-" + stamp);
 		try
 		{
 			file.copyTo(copy);
+			return true;
 		}
 		catch (IOException e)
 		{
 			log.warn("Could not back up flip ledger {}", file, e);
+			return false;
 		}
 	}
 

@@ -127,6 +127,8 @@ public class FlippingMastermindsPlugin extends Plugin
 	private ScheduledFuture<?> autoRefreshFuture = null;
 	private ScheduledFuture<?> buyLimitCheckFuture = null;
 	private volatile Set<Integer> knownBuyLimitItems = new HashSet<>();
+	/** The RS profile and market whose buy limits are loaded. */
+	private String limitsLoaded;
 
 	private volatile ExecutorService executor;
 	private GeHistoryExtender geHistory;
@@ -254,8 +256,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		synchronized (buyLimitTracker)
 		{
 			buyLimitTracker.setMarket(lastWorld);
-			buyLimitTracker.reload();
-			knownBuyLimitItems = new HashSet<>(buyLimitTracker.getAllTracked().keySet());
+			loadBuyLimits(lastWorld);
 		}
 		SlotTimers timers = getSlotTimers();
 		timers.setMarket(lastWorld);
@@ -513,8 +514,8 @@ public class FlippingMastermindsPlugin extends Plugin
 		synchronized (buyLimitTracker)
 		{
 			buyLimitTracker.setMarket(m);
-			buyLimitTracker.reload();
-			knownBuyLimitItems = new HashSet<>(buyLimitTracker.getAllTracked().keySet());
+			// Loading them twice would lose the ones that reset while the client was closed
+			if (!limitsKey(m).equals(limitsLoaded)) loadBuyLimits(m);
 		}
 		SlotTimers timers = getSlotTimers();
 		timers.setMarket(m);
@@ -529,6 +530,19 @@ public class FlippingMastermindsPlugin extends Plugin
 		if (p != null) SwingUtilities.invokeLater(() -> p.getBuyLimitPanel().rebuildList());
 		showProfitMarket();
 		applyGameMode();
+	}
+
+	private String limitsKey(Market m)
+	{
+		return configManager.getRSProfileKey() + BuyLimitTracker.recordsKey(m);
+	}
+
+	/** Load the current account's buy limits. Under the tracker's lock. */
+	private void loadBuyLimits(Market m)
+	{
+		buyLimitTracker.reload();
+		limitsLoaded = limitsKey(m);
+		knownBuyLimitItems = new HashSet<>(buyLimitTracker.getAllTracked().keySet());
 	}
 
 	/**
@@ -560,10 +574,10 @@ public class FlippingMastermindsPlugin extends Plugin
 		return m == null || m.hasPrices();
 	}
 
-	/** The plugin's data folder from RuneLite, or null (history then isn't saved) if it can't be opened. */
 	/** The data folder couldn't be opened this run, so nothing is saved; the chat says so once at login. */
 	private volatile boolean dataFolderFailed;
 
+	/** The plugin's data folder from RuneLite, or null (history then isn't saved) if it can't be opened. */
 	private Filepath historyDirectory()
 	{
 		try
@@ -645,8 +659,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		// the new account's limits against the old account's.
 		synchronized (buyLimitTracker)
 		{
-			buyLimitTracker.reload();
-			knownBuyLimitItems = new HashSet<>(buyLimitTracker.getAllTracked().keySet());
+			loadBuyLimits(buyLimitTracker.market());
 			// Resets not yet announced belong to the previous account.
 			pendingLimitResets.clear();
 		}
@@ -1014,9 +1027,18 @@ public class FlippingMastermindsPlugin extends Plugin
 		long account = client.getAccountHash();
 		// Called on the client thread: the world the history was opened on
 		Market tradedOn = Market.forWorld(client);
+		GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
+		List<Integer> empty = new ArrayList<>();
+		for (int i = 0; offers != null && i < offers.length; i++)
+		{
+			if (offers[i] != null && offers[i].getState() == GrandExchangeOfferState.EMPTY) empty.add(i);
+		}
 		Tasks.run(io, () ->
 		{
-			if (flips.ensureAccount(account)) flips.reconcile(tradedOn, history);
+			if (!flips.ensureAccount(account)) return;
+			// Offers collected on another device are in the history now
+			for (int slot : empty) flips.clearSlot(tradedOn, slot);
+			flips.reconcile(tradedOn, history);
 		});
 	}
 
@@ -1604,7 +1626,7 @@ public class FlippingMastermindsPlugin extends Plugin
 				latestHigh = result.latest.high;
 				latestLow  = result.latest.low;
 				if (result.itemMeta != null) itemMeta = result.itemMeta;
-				if (result.day != null && result.day.volume != null) dayVolume = result.day.volume;
+				if (result.volume != null) dayVolume = result.volume;
 			}
 			priceFetchFailing = false;
 			SwingUtilities.invokeLater(() ->
@@ -1619,12 +1641,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			else
 			{
 				// Hand the panel this fetch's data directly rather than re-reading shared fields later.
-				SwingUtilities.invokeLater(() -> shown.updateMovers(m,
-						result.latest,
-						result.day.prices, result.week.prices, result.month.prices, result.year.prices,
-						result.itemMeta,
-						result.day.volume, result.week.volume, result.month.volume, result.year.volume
-				));
+				SwingUtilities.invokeLater(() -> shown.updateMovers(result));
 			}
 
 			checkPriceAlerts(result.latest.baseline, m);
@@ -1888,7 +1905,6 @@ public class FlippingMastermindsPlugin extends Plugin
 	// ── Market favourites ────────────────────────────────────────────────────
 
 	private static final String FAVOURITES_KEY = "favouriteItems";
-	/** The player's own number for shuffling the Market tab's Recommended picks; never sent anywhere. */
 	/** The newest {@link WhatsNew#VERSION} whose window has been opened. */
 	private static final String WHATS_NEW_SEEN_KEY = "whatsNewSeen";
 	/** The newest {@link WhatsNew#VERSION} the chat has told the player about. */
@@ -1896,14 +1912,16 @@ public class FlippingMastermindsPlugin extends Plugin
 
 	/**
 	 * The first time a version with What's new runs: someone who used the plugin before (it has
-	 * settings saved) gets the dot and the chat line for this version; a first install starts with
-	 * it all read.
+	 * buy limits, price alerts or a token saved) gets the dot and the chat line for this
+	 * version; a first install starts with it all read.
 	 */
 	private void startWhatsNew()
 	{
 		String group = FlippingMastermindsConfig.GROUP;
 		if (configManager.getConfiguration(group, WHATS_NEW_SEEN_KEY) != null) return;
-		boolean usedBefore = !configManager.getConfigurationKeys(group + ".").isEmpty();
+		// Not any saved setting: RuneLite saves the defaults before a first install starts
+		String token = setting("apiToken");
+		boolean usedBefore = token != null && !token.isEmpty() || setting("priceAlerts") != null;
 		for (RuneScapeProfile profile : configManager.getRSProfiles())
 		{
 			if (usedBefore) break;
