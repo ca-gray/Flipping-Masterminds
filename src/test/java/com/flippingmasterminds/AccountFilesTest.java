@@ -172,4 +172,21 @@ public class AccountFilesTest
 		assertTrue(file.delete());
 		assertNull(AccountFiles.stamp(path));
 	}
+
+	@Test
+	public void anAccountMissingFromHalfAListingIsNotTakenForANewOne()
+	{
+		AccountFiles f = new AccountFiles(Filepath.Unchecked.getRooted(tmp.getRoot().toPath()), "flips")
+		{
+			@Override
+			boolean list(java.util.Map<Long, Filepath> out)
+			{
+				return false;
+			}
+		};
+		assertThrows(AccountFiles.Unreadable.class, () -> f.read(42, new Gson(), Object.class));
+		f.all();
+		assertFalse(f.listed);
+		assertNull("really has none", files().read(42, new Gson(), Object.class));
+	}
 }

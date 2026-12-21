@@ -117,6 +117,11 @@ public class BuyLimitTracker
 		this.market = market != null ? market : Market.OSRS;
 	}
 
+	synchronized Market market()
+	{
+		return market;
+	}
+
 	/** The key a market's limits are saved under in its RS profile. */
 	static String recordsKey(Market market)
 	{
@@ -150,16 +155,6 @@ public class BuyLimitTracker
 	 * {totalQuantity, price} when they were known.
 	 */
 	private final Map<Integer, int[]> slots = new HashMap<>();
-
-	/**
-	 * Count newly filled buy quantity for an offer update, without the offer's size and price,
-	 * so a replacement offer for the same item is only noticed if its fill went backwards.
-	 */
-	public synchronized void onOfferUpdate(int slot, int itemId, int quantitySold, boolean buy,
-										   boolean empty, boolean settling)
-	{
-		onOfferUpdate(slot, itemId, quantitySold, 0, 0, buy, empty, settling);
-	}
 
 	/**
 	 * Count newly filled buy quantity for an offer update.
@@ -197,20 +192,9 @@ public class BuyLimitTracker
 	}
 
 	/**
-	 * Quantity filled since the slot was last seen. It's the same offer if the item matches
-	 * and the fill hasn't gone backwards; otherwise it's a new offer and all of it is new.
-	 *
-	 * @param last {itemId, quantitySold} last seen for the slot, or null
-	 */
-	static int newlyFilled(int[] last, int itemId, int quantitySold)
-	{
-		return newlyFilled(last, itemId, quantitySold, 0, 0);
-	}
-
-	/**
-	 * As above, but also a new offer if its size or price differs from the one last seen,
-	 * e.g. the old offer was collected elsewhere and replaced. A size or price of 0, or none
-	 * saved, means unknown and isn't compared.
+	 * Quantity filled since the slot was last seen. It's the same offer if the item, size and
+	 * price match and the fill hasn't gone backwards; otherwise it's a new offer and all of it is
+	 * new. A size or price of 0, or none saved, means unknown and isn't compared.
 	 *
 	 * @param last {itemId, quantitySold} or {itemId, quantitySold, totalQuantity, price}, or null
 	 */

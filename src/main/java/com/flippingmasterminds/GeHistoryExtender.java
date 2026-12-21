@@ -235,9 +235,10 @@ class GeHistoryExtender
 				nativeRows, Math.min(MAX_EXTRA_ROWS, Math.max(0, config.extendedGeHistorySize())));
 		List<GeHistoryEntry> archive = sync.archive;
 
-		if (historyListener != null)
+		// Not while the saved rows can't be read: they'd be taken for new trades once they can
+		if (historyListener != null && store.isSaveable())
 		{
-			List<GeHistoryEntry> whole = new ArrayList<>(nativeRows.size() + archive.size());
+			List<GeHistoryEntry> whole = store.waiting();
 			for (int r = 0; r < nativeRows.size(); r++) whole.add(nativeRows.get(r).withTime(sync.nativeTimes[r]));
 			whole.addAll(archive);
 			historyListener.accept(whole);
@@ -1189,11 +1190,6 @@ class GeHistoryExtender
 	}
 
 	/** Swap the numbers in the price text, leaving tags and wording untouched. */
-	static String rewritePrices(String raw, GeHistoryEntry entry)
-	{
-		return rewritePrices(raw, entry, null);
-	}
-
 	/**
 	 * Swap the numbers in the price text, leaving tags and wording untouched. The game writes
 	 * up to three lines: the total, "(before tax - tax)" on a sale, and "= X each" for more

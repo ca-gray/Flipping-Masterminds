@@ -23,7 +23,7 @@ import java.util.stream.Stream;
  * Files from before names were added ({@code flips-1234.json}) are found the same way.
  */
 @Slf4j
-final class AccountFiles
+class AccountFiles
 {
 	private final Filepath directory;
 	private final String prefix;
@@ -99,7 +99,18 @@ final class AccountFiles
 	Map<Long, Filepath> all()
 	{
 		Map<Long, Filepath> out = new HashMap<>();
-		if (directory == null || !directory.isDirectory()) return out;
+		listed = list(out);
+		return out;
+	}
+
+	/** Whether the last {@link #all} saw the whole folder; if not, an account missing from it may still have a file. */
+	volatile boolean listed = true;
+
+	/** Fill in {@link #all}; false if the folder couldn't be listed to the end. */
+	boolean list(Map<Long, Filepath> out)
+	{
+		if (directory == null || !directory.isDirectory()) return true;
+		boolean whole = true;
 		List<Filepath> temps = new ArrayList<>();
 		boolean clearTemps = !tempsCleared;
 		tempsCleared = true;
@@ -125,9 +136,10 @@ final class AccountFiles
 		{
 			// Unchecked when a file goes while the folder is being listed
 			log.debug("Could not list {} files: {}", prefix, e.toString());
+			whole = false;
 		}
 		if (!temps.isEmpty()) deleteOldTemps(temps);
-		return out;
+		return whole;
 	}
 
 	/** Remove temp files left by writes that were cut off, once they are old enough not to be in use. */
@@ -164,7 +176,9 @@ final class AccountFiles
 	 */
 	<T> T read(long hash, Gson gson, Class<T> type)
 	{
-		return read(find(hash), gson, type);
+		Map<Long, Filepath> found = new HashMap<>();
+		if (!list(found) && !found.containsKey(hash)) throw new Unreadable("Could not list the data folder", null);
+		return read(found.get(hash), gson, type);
 	}
 
 	<T> T read(Filepath file, Gson gson, Class<T> type)

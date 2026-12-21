@@ -202,4 +202,33 @@ public class PriceDataFetcherTest
 		assertFalse(PriceDataFetcher.canRetry(1000, 1000 + PriceDataFetcher.RETRY_MS - 1));
 		assertTrue(PriceDataFetcher.canRetry(1000, 1000 + PriceDataFetcher.RETRY_MS));
 	}
+
+	@Test
+	public void theVolumeIsTheLastDays() throws IOException
+	{
+		PriceDataFetcher f = new PriceDataFetcher(null, null)
+		{
+			@Override
+			LatestPriceResult fetchLatestPrices(String url)
+			{
+				return parseLatest(null, 0);
+			}
+
+			@Override
+			PriceAndVolume fetchPricesAndVolume(String url)
+			{
+				long n = url.equals(Market.OSRS.url("24h")) ? 24 : 1;
+				return new PriceAndVolume(Collections.singletonMap(4151, n), Collections.singletonMap(4151, n));
+			}
+
+			@Override
+			Map<Integer, ItemMeta> fetchItemMeta(String url)
+			{
+				return new HashMap<>();
+			}
+		};
+		PriceDataFetcher.FetchResult r = f.fetchAll(Market.OSRS);
+		assertEquals(Long.valueOf(24), r.volume.get(4151));
+		assertEquals(Long.valueOf(1), r.year.get(4151));
+	}
 }

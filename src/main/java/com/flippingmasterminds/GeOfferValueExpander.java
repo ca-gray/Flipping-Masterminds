@@ -26,8 +26,8 @@ class GeOfferValueExpander
 
 	private final Client client;
 	private final FlippingMastermindsConfig config;
-	/** Game-written text of widgets we changed, so the change can be undone. */
-	private final Map<Widget, String> originals = new IdentityHashMap<>();
+	/** Widgets we changed: the game's text and ours, so the change can be undone. */
+	private final Map<Widget, String[]> originals = new IdentityHashMap<>();
 
 	GeOfferValueExpander(Client client, FlippingMastermindsConfig config)
 	{
@@ -73,7 +73,11 @@ class GeOfferValueExpander
 	/** Put back the game's own text, e.g. when the option is turned off. */
 	void restore()
 	{
-		for (Map.Entry<Widget, String> e : originals.entrySet()) e.getKey().setText(e.getValue());
+		originals.forEach((w, text) ->
+		{
+			// Unless the game has written something else since
+			if (text[1].equals(w.getText())) w.setText(text[0]);
+		});
 		originals.clear();
 	}
 
@@ -90,7 +94,7 @@ class GeOfferValueExpander
 				if (!expanded.equals(text))
 				{
 					// The game rewrote the text since we last changed it; remember its version.
-					originals.put(w, text);
+					originals.put(w, new String[]{text, expanded});
 					w.setText(expanded);
 				}
 			}

@@ -385,4 +385,25 @@ public class FuReplayTest
 		assertTrue(imported.flips > 3_000);
 		assertTrue("took " + ms + " ms", ms < 1_000);
 	}
+
+	@Test
+	public void anImportThatCantBeBackedUpOrReadChangesNothingAndSaysSo() throws Exception
+	{
+		savedAccount(8, "Zezima");
+		savedAccount(7, "Woox");
+		FlipTracker noBackup = new FlipTracker(Filepath.Unchecked.getRooted(tmp.getRoot().toPath()), new Gson(), Runnable::run)
+		{
+			@Override
+			synchronized boolean backup(long account)
+			{
+				return false;
+			}
+		};
+		noBackup.setClock(() -> NOW);
+		assertThrows(IllegalStateException.class, () -> noBackup.importInto(8, "Zezima", oneFlip(WHIP, NOW - 2 * DAY), NOW));
+		assertTrue(noBackup.snapshot(Market.OSRS, 8).flips.isEmpty());
+		assertEquals(1, noBackup.snapshot(Market.OSRS, 8).lots.size());
+		assertThrows("no such ledger", IllegalStateException.class,
+				() -> tracker.importInto(1234, "Zezima", oneFlip(WHIP, NOW - 2 * DAY), NOW));
+	}
 }

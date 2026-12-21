@@ -162,11 +162,11 @@ public class FlipTrackerTest
 		assertTrue("only that offer is held", lots.get(1).hold);
 		assertEquals(3, lots.get(1).quantity);
 
-		assertTrue(tracker.removeLot(account, first));
+		assertFalse(tracker.takeLot(account, first).isEmpty());
 		lots = tracker.snapshot(OSRS).lots;
 		assertEquals(1, lots.size());
 		assertEquals(second, lots.get(0).id);
-		assertFalse("gone already", tracker.removeLot(account, first));
+		assertTrue("gone already", tracker.takeLot(account, first).isEmpty());
 	}
 
 	// ── Linking ──────────────────────────────────────────────────────────────
@@ -256,7 +256,7 @@ public class FlipTrackerTest
 				new FlipTracker.LinkSource(false, false, saleId, RUBY, 100)), java.util.Collections.emptyList(), "Ruby"));
 		assertEquals("no sale", -1, tracker.link(account, OSRS, java.util.Collections.singletonList(
 				new FlipTracker.LinkSource(true, false, lot, UNCUT_RUBY, 10)), java.util.Collections.emptyList(), "Ruby"));
-		tracker.removeLot(account, lot);
+		tracker.takeLot(account, lot);
 		assertEquals("removed since", -1, tracker.link(account, OSRS, java.util.Arrays.asList(
 				new FlipTracker.LinkSource(true, false, lot, UNCUT_RUBY, 10),
 				new FlipTracker.LinkSource(false, false, saleId, RUBY, 10)), java.util.Collections.emptyList(), "Ruby"));
@@ -923,31 +923,31 @@ public class FlipTrackerTest
 		GeTradeWatcher w = new GeTradeWatcher();
 		GrandExchangeOffer empty = offer(GrandExchangeOfferState.EMPTY, 0, 0, 0);
 
-		assertNull(w.onOfferChanged(42, 0, offer(GrandExchangeOfferState.BUYING, WHIP, 1, 1_000_000), false));
-		assertNull(w.onOfferChanged(42, 0, offer(GrandExchangeOfferState.BOUGHT, WHIP, 2, 2_000_000), false));
+		assertNull(w.onOfferChanged(42, OSRS, 0, offer(GrandExchangeOfferState.BUYING, WHIP, 1, 1_000_000), false));
+		assertNull(w.onOfferChanged(42, OSRS, 0, offer(GrandExchangeOfferState.BOUGHT, WHIP, 2, 2_000_000), false));
 		// The login replay sends EMPTY and then the real state again: not a collection.
-		assertNull(w.onOfferChanged(42, 0, empty, true));
-		assertNull(w.onOfferChanged(42, 0, offer(GrandExchangeOfferState.BOUGHT, WHIP, 2, 2_000_000), true));
+		assertNull(w.onOfferChanged(42, OSRS, 0, empty, true));
+		assertNull(w.onOfferChanged(42, OSRS, 0, offer(GrandExchangeOfferState.BOUGHT, WHIP, 2, 2_000_000), true));
 
-		GeHistoryEntry trade = w.onOfferChanged(42, 0, empty, false);
+		GeHistoryEntry trade = w.onOfferChanged(42, OSRS, 0, empty, false);
 		assertNotNull(trade);
 		assertTrue(trade.buy);
 		assertEquals(WHIP, trade.itemId);
 		assertEquals(2, trade.quantity);
 		assertEquals(2_000_000, trade.total);
 		assertTrue(trade.timestamp > 0);
-		assertNull("only once", w.onOfferChanged(42, 0, empty, false));
+		assertNull("only once", w.onOfferChanged(42, OSRS, 0, empty, false));
 
 		// A cancelled offer that sold part of its items is a trade; one that sold nothing isn't.
-		w.onOfferChanged(42, 1, offer(GrandExchangeOfferState.CANCELLED_SELL, WHIP, 1, 1_100_000), false);
-		GeHistoryEntry sale = w.onOfferChanged(42, 1, empty, false);
+		w.onOfferChanged(42, OSRS, 1, offer(GrandExchangeOfferState.CANCELLED_SELL, WHIP, 1, 1_100_000), false);
+		GeHistoryEntry sale = w.onOfferChanged(42, OSRS, 1, empty, false);
 		assertFalse(sale.buy);
-		w.onOfferChanged(42, 2, offer(GrandExchangeOfferState.CANCELLED_BUY, WHIP, 0, 0), false);
-		assertNull(w.onOfferChanged(42, 2, empty, false));
+		w.onOfferChanged(42, OSRS, 2, offer(GrandExchangeOfferState.CANCELLED_BUY, WHIP, 0, 0), false);
+		assertNull(w.onOfferChanged(42, OSRS, 2, empty, false));
 
 		// Offers seen on one account are never reported for another.
-		w.onOfferChanged(42, 3, offer(GrandExchangeOfferState.SOLD, WHIP, 1, 1_100_000), false);
-		assertNull(w.onOfferChanged(7, 3, empty, false));
+		w.onOfferChanged(42, OSRS, 3, offer(GrandExchangeOfferState.SOLD, WHIP, 1, 1_100_000), false);
+		assertNull(w.onOfferChanged(7, OSRS, 3, empty, false));
 	}
 
 	@Test
@@ -1011,7 +1011,7 @@ public class FlipTrackerTest
 		{
 			if (f.itemId == WHIP) ids.computeIfAbsent(f.account, a -> new java.util.HashSet<>()).add(f.id);
 		}
-		assertEquals(2, tracker.deleteFlips(ids));
+		assertEquals(2, tracker.takeFlips(ids).stream().mapToInt(r -> r.flips.size()).sum());
 		s = tracker.snapshot(OSRS);
 		assertEquals(1, s.flips.size());
 		assertEquals(BOND, s.flips.get(0).itemId);
@@ -1644,7 +1644,7 @@ public class FlipTrackerTest
 		File file = new File(tmp.getRoot(), "flips-5.json");
 		Files.write(file.toPath(), "{\"nextId\":1,\"lots\":[],\"flips\":[]}".getBytes(StandardCharsets.UTF_8));
 		tracker.ensureAccount(5);
-		assertTrue(text(ledger(5)).contains("\"version\":2"));
+		assertTrue(text(ledger(5)).contains("\"version\":3"));
 	}
 
 	@Test
@@ -1665,5 +1665,103 @@ public class FlipTrackerTest
 			if (f.matched() && f.sellTime >= since) t.add(f);
 		}
 		return t;
+	}
+
+	@Test
+	public void aTradeLikeOneNoLongerListedIsStillNew()
+	{
+		buy(WHIP, 1, 1_400_000);
+		sell(WHIP, 1, 1_500_000);
+		tracker.reconcile(OSRS, java.util.Arrays.asList(row(false, WHIP, 1, 1_470_000, 0), row(true, WHIP, 1, 1_400_000, 0)));
+		// Both have dropped off the history since
+		tracker.reconcile(OSRS, java.util.Collections.singletonList(row(true, ARCANE, 1, 80_000_000, 0)));
+		assertEquals(1, tracker.reconcile(OSRS, java.util.Arrays.asList(
+				row(true, WHIP, 1, 1_300_000, 0), row(true, ARCANE, 1, 80_000_000, 0))).buys);
+		assertEquals(2, positions().size());
+	}
+
+	@Test
+	public void hardcoreTradesAreCountedApartFromNormalOnes()
+	{
+		buy(WHIP, 1, 1_400_000);
+		assertEquals(1, tracker.reconcile(Market.HARDCORE, java.util.Collections.singletonList(
+				row(true, WHIP, 1, 1_300_000, 0))).buys);
+	}
+
+	@Test
+	public void aFinishedOfferNotYetCollectedStaysCounted()
+	{
+		offer(0, true, WHIP, 10, 2_000_000, 10, true);
+		tracker.reconcile(OSRS, java.util.Collections.emptyList());
+		tracker.clearSlot(OSRS, 0);
+		assertFalse(tracker.reconcile(OSRS, java.util.Collections.singletonList(row(true, WHIP, 10, 20_000_000, clock))).any());
+		assertEquals(10, positions().get(0).quantity);
+	}
+
+	@Test
+	public void anOfferFinishedOnAnotherDeviceOnlyAddsTheRest()
+	{
+		offer(0, true, WHIP, 100, 1_000_000, 50, false);
+		tracker.clearSlot(OSRS, 0);
+		List<GeHistoryEntry> bought = java.util.Collections.singletonList(row(true, WHIP, 100, 99_000_000, 0));
+		assertEquals(1, tracker.reconcile(OSRS, bought).buys);
+		assertEquals(100, positions().get(0).quantity);
+		assertEquals(99_000_000, tracker.snapshot(OSRS).lots.stream().mapToLong(l -> l.cost).sum());
+		assertFalse("only once", tracker.reconcile(OSRS, bought).any());
+
+		// Sold the same way: 40 here, then the slot was used for something else
+		offer(1, false, WHIP, 100, 1_100_000, 40, false);
+		offer(1, true, ARCANE, 1, 80_000_000, 0, false);
+		tracker.reconcile(OSRS, java.util.Arrays.asList(row(false, WHIP, 100, 107_800_000, 0), bought.get(0)));
+		assertTrue(positions().isEmpty());
+		assertEquals(100, flips().stream().mapToInt(f -> f.quantity).sum());
+		assertEquals("the sale price is only known to within a gp each", 110_000_000, flips().stream().mapToLong(f -> f.revenue).sum(), 60d);
+	}
+
+	@Test
+	public void anOfferCancelledOnAnotherDeviceAddsNothing()
+	{
+		offer(0, true, WHIP, 100, 1_000_000, 50, false);
+		tracker.clearSlot(OSRS, 0);
+		assertFalse(tracker.reconcile(OSRS, java.util.Collections.singletonList(row(true, WHIP, 50, 50_000_000, 0))).any());
+		assertEquals(50, positions().get(0).quantity);
+	}
+
+	@Test
+	public void aSaleCollectedLongAfterItSoldStillFindsItsBuy()
+	{
+		sell(WHIP, 2, 1_500_000);
+		long soldAt = flips().get(0).sellTime;
+		FlipTracker.HistoryUpdate update = tracker.reconcile(OSRS, java.util.Arrays.asList(
+				row(false, WHIP, 2, 2_940_000, soldAt + 3_600_000), row(true, WHIP, 2, 2_800_000, 0)));
+		assertEquals(1, update.sales);
+		assertEquals(0, update.buys);
+		assertEquals(2_800_000, flips().get(0).cost);
+		assertTrue(positions().isEmpty());
+	}
+
+	@Test
+	public void aSlowBuysWeekStartsAgainWithEachFill()
+	{
+		offer(0, true, WHIP, 10, 2_000_000, 1, false);
+		clock += 6 * 24 * 3_600_000L;
+		offer(0, true, WHIP, 10, 2_000_000, 10, true);
+		clock += 2 * 24 * 3_600_000L;
+		tracker.expireStock();
+		assertEquals(10, positions().get(0).quantity);
+		clock += 6 * 24 * 3_600_000L;
+		tracker.expireStock();
+		assertTrue(positions().isEmpty());
+	}
+
+	@Test
+	public void aCollectedSaleIsKeptAfterTaxAsTheGameListsIt()
+	{
+		GeTradeWatcher w = new GeTradeWatcher();
+		w.onOfferChanged(42, OSRS, 0, offer(GrandExchangeOfferState.SOLD, WHIP, 2, 2_000_000), false);
+		GeHistoryEntry sale = w.onOfferChanged(42, OSRS, 0, offer(GrandExchangeOfferState.EMPTY, 0, 0, 0), false);
+		assertEquals(1_960_000, sale.total);
+		assertEquals(980_000, sale.each);
+		assertEquals(40_000, sale.tax);
 	}
 }

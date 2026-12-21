@@ -70,16 +70,13 @@ final class GeTax
 	/** The lowest sale price that leaves at least {@code net} per item once the tax is taken off. */
 	static long priceForNet(int itemId, long net)
 	{
-		// Untaxed items (exempt, or under 50 gp) get what they sell for.
-		if (perItem(itemId, net) == 0) return net;
-		long price = Math.max(net, net + Math.min(net / 50, MAX_PER_ITEM) - 2);
-		while (price - perItem(itemId, price) < net) price++;
-		return price;
+		return priceForNet(itemId, net, 0);
 	}
 
 	/** As {@link #priceForNet(int, long)}, by the rules at {@code timeMillis} (0 or less is now). */
 	static long priceForNet(int itemId, long net, long timeMillis)
 	{
+		// Untaxed items (exempt, or under 50 gp) get what they sell for
 		if (perItem(itemId, net, timeMillis) == 0) return net;
 		// Step up by what's still short, then back down to the lowest price that's enough
 		long price = net;
