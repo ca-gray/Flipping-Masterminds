@@ -1,5 +1,6 @@
 package com.flippingmasterminds;
 
+import net.runelite.client.events.ConfigChanged;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -9,6 +10,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -356,5 +358,73 @@ public class GEDataSenderTest
 		RecordedRequest r2 = server.takeRequest(2, TimeUnit.SECONDS);
 		assertNotNull("Token B's snapshot should still be sent", r2);
 		assertEquals("Bearer token-b", r2.getHeader("Authorization"));
+	}
+
+	/** Settings with a token saved, and GE Monitoring as {@code on[0]}, or its default if null. */
+	private static FlippingMastermindsConfig withToken(Boolean[] on)
+	{
+		return new FlippingMastermindsConfig()
+		{
+			@Override
+			public String apiToken()
+			{
+				return "token123";
+			}
+
+			@Override
+			public boolean geMonitoring()
+			{
+				return on[0] != null ? on[0] : FlippingMastermindsConfig.super.geMonitoring();
+			}
+		};
+	}
+
+	@Test
+	public void testNothingIsSentWithATokenWhileMonitoringIsOff() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(200));
+		Boolean[] on = {null};
+		FlippingMastermindsConfig config = withToken(on);
+
+		sender.submit("{\"s\":1}", FlippingMastermindsPlugin.sendingToken(config));
+		assertNull("Off unless switched on", server.takeRequest(300, TimeUnit.MILLISECONDS));
+
+		on[0] = true;
+		sender.submit("{\"s\":2}", FlippingMastermindsPlugin.sendingToken(config));
+		RecordedRequest sent = server.takeRequest(2, TimeUnit.SECONDS);
+		assertNotNull("Sent once switched on", sent);
+		assertEquals("Bearer token123", sent.getHeader("Authorization"));
+		assertEquals("{\"s\":2}", sent.getBody().readUtf8());
+	}
+
+	@Test
+	public void testSwitchingMonitoringOffCancelsAWaitingSnapshot() throws Exception
+	{
+		server.enqueue(new MockResponse().setResponseCode(500));
+		server.enqueue(new MockResponse().setResponseCode(200));
+		sender.initialBackoffMs = 400;
+		Boolean[] on = {true};
+		FlippingMastermindsPlugin plugin = new FlippingMastermindsPlugin();
+		set(plugin, "config", withToken(on));
+		set(plugin, "sender", sender);
+
+		sender.submit("{\"s\":1}", "token123");
+		assertNotNull(server.takeRequest(2, TimeUnit.SECONDS));
+		Thread.sleep(100);
+
+		// The failed snapshot is waiting to be tried again
+		on[0] = false;
+		ConfigChanged event = new ConfigChanged();
+		event.setGroup(FlippingMastermindsConfig.GROUP);
+		event.setKey("geMonitoring");
+		plugin.onConfigChanged(event);
+		assertNull("Switched off, so it isn't tried again", server.takeRequest(800, TimeUnit.MILLISECONDS));
+	}
+
+	private static void set(FlippingMastermindsPlugin plugin, String field, Object value) throws Exception
+	{
+		Field f = FlippingMastermindsPlugin.class.getDeclaredField(field);
+		f.setAccessible(true);
+		f.set(plugin, value);
 	}
 }

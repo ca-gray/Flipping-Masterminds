@@ -16,14 +16,16 @@ import static com.flippingmasterminds.ProfitStyle.*;
 final class WhatsNew
 {
 	/** Raise by one with each release that has something new to tell; the dot comes back for it. */
-	static final int VERSION = 1;
+	static final int VERSION = 2;
 
 	static final String TITLE = "What's new";
 	/** The release these lines are for, as shown in the window's heading. */
-	static final String RELEASE = "4.0";
+	static final String RELEASE = "4.1";
 
 	/** One short line each, most important first. */
 	static final String[] LINES = {
+			"<b>GE Monitoring</b> is now a setting under Account, off by default. If you use an API token, "
+					+ "turn it on to keep sending your offers.",
 			"<b>Profit tab:</b> every flip you make is tracked, with your profit, return, win rate and rank. "
 					+ "It's kept on your computer and never sent anywhere.",
 			"<b>Import from Flipping Utilities</b> under Import in the plugin settings.",

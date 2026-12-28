@@ -309,6 +309,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			loginTime = 0;
 			loggedIn  = true;
 			tellWhatsNew();
+			tellMonitoringOff();
 			tellDataFolderFailed();
 			updateWorldMarket();
 			Market tradedOn = worldMarket;
@@ -604,6 +605,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			loggedIn  = true;
 			loginTime = System.currentTimeMillis();
 			tellWhatsNew();
+			tellMonitoringOff();
 			tellDataFolderFailed();
 			accountNamed = false;
 			// A hop can change the market; also picks the Game Mode's prices
@@ -622,8 +624,8 @@ public class FlippingMastermindsPlugin extends Plugin
 			if (sched == null) return;
 			try
 			{
-				// Send a GE snapshot on login (if token is set), with jitter to spread login storms
-				if (!config.apiToken().isEmpty())
+				// Send a GE snapshot on login (if sending is on), with jitter to spread login storms
+				if (!sendingToken(config).isEmpty())
 				{
 					long loginJitter = (long) (Math.random() * LOGIN_JITTER_MAX_MS);
 					sched.schedule(
@@ -716,18 +718,18 @@ public class FlippingMastermindsPlugin extends Plugin
 			applyGameMode();
 			showProfitMarket();
 		}
-		else if ("apiToken".equals(key))
+		else if ("apiToken".equals(key) || "geMonitoring".equals(key))
 		{
-			String token = config.apiToken();
+			String token = sendingToken(config);
 			if (token.isEmpty())
 			{
-				// Cleared: a snapshot about to be made is never sent
+				// Cleared or switched off: a snapshot about to be made is never sent
 				ScheduledFuture<?> send = pendingSend;
 				if (send != null && !send.isDone()) send.cancel(false);
 			}
 			GEDataSender s = sender;
 			if (s != null) s.onTokenChanged(token);
-			// Set: the new token gets a snapshot now, not on the next trade
+			// Set or switched on: the token gets a snapshot now, not on the next trade
 			if (!token.isEmpty() && loggedIn) scheduleSend("Token set");
 		}
 		else if ("profitTracking".equals(key))
@@ -932,7 +934,7 @@ public class FlippingMastermindsPlugin extends Plugin
 		timeSlot(slot, offer, settling);
 		publishSlotItems();
 
-		if (settling || config.apiToken().isEmpty()) return;
+		if (settling || sendingToken(config).isEmpty()) return;
 		scheduleSend("Slot updated: " + slot);
 	}
 
@@ -1519,12 +1521,18 @@ public class FlippingMastermindsPlugin extends Plugin
 
 	// ── Sending GE data ───────────────────────────────────────────────────────
 
+	/** The API token to send with; empty, so nothing is sent, unless GE Monitoring is on. */
+	static String sendingToken(FlippingMastermindsConfig config)
+	{
+		return config.geMonitoring() ? config.apiToken() : "";
+	}
+
 	private void sendOffersIfChanged(String reason)
 	{
 		clientThread.invokeLater(() ->
 		{
-			// The token may have been cleared since this was scheduled: then nothing is sent
-			if (config.apiToken().isEmpty()) return;
+			// Sending may have been switched off since this was scheduled: then nothing is sent
+			if (sendingToken(config).isEmpty()) return;
 			if (client == null
 					|| client.getGrandExchangeOffers() == null
 					|| client.getLocalPlayer()        == null)
@@ -1584,7 +1592,7 @@ public class FlippingMastermindsPlugin extends Plugin
 			String dedupeKey = gson.toJson(payloadMap);
 			payloadMap.put("reason", reason);
 			String jsonPayload = gson.toJson(payloadMap);
-			s.submit(jsonPayload, dedupeKey, config.apiToken());
+			s.submit(jsonPayload, dedupeKey, sendingToken(config));
 		});
 	}
 
@@ -1909,6 +1917,7 @@ public class FlippingMastermindsPlugin extends Plugin
 	private static final String WHATS_NEW_SEEN_KEY = "whatsNewSeen";
 	/** The newest {@link WhatsNew#VERSION} the chat has told the player about. */
 	private static final String WHATS_NEW_TOLD_KEY = "whatsNewTold";
+	private static final String MONITORING_OFF_TOLD_KEY = "monitoringOffTold";
 
 	/**
 	 * The first time a version with What's new runs: someone who used the plugin before (it has
@@ -1952,6 +1961,15 @@ public class FlippingMastermindsPlugin extends Plugin
 		if (whatsNewSeen() >= WhatsNew.VERSION || savedInt(WHATS_NEW_TOLD_KEY) >= WhatsNew.VERSION) return;
 		save(WHATS_NEW_TOLD_KEY, WhatsNew.VERSION);
 		say("Flipping Masterminds has been updated. Click the scroll beside the wiki button in its side panel to see what's new.");
+	}
+
+	/** Once, at login: tell someone with a token that it isn't used until they switch GE Monitoring on. */
+	private void tellMonitoringOff()
+	{
+		if (config.geMonitoring() || config.apiToken().isEmpty() || setting(MONITORING_OFF_TOLD_KEY) != null) return;
+		save(MONITORING_OFF_TOLD_KEY, true);
+		say("You have an API token, but nothing is sent to Flipping Masterminds while GE Monitoring is off. "
+				+ "To use it, turn on GE Monitoring under Account in the plugin's settings.");
 	}
 
 	/** A whole number saved in the settings; 0 if none or unreadable. */

@@ -61,10 +61,24 @@ public interface FlippingMastermindsConfig extends Config
 	// ── Account ───────────────────────────────────────────────────────────────
 
 	@ConfigItem(
+			keyName = "geMonitoring",
+			name = "GE Monitoring",
+			description = "Send your GE offers and buy limits to the Flipping Masterminds API. Needs an API token",
+			position = 0,
+			section = accountSection,
+			warning = "This feature submits your grand exchange offers and transactions, buy limits, IP address, RSN and account hash to a 3rd party server not controlled or verified by the RuneLite Developers."
+	)
+	default boolean geMonitoring()
+	{
+		return false;
+	}
+
+	// No warning here: RuneLite would show it each time the box loses focus
+	@ConfigItem(
 			keyName = "apiToken",
 			name = "API Token",
-			description = "Run /generate_api_token in the Flipping Masterminds Discord to get your token. Join at discord.gg/VnsS2PP4Vt",
-			position = 0,
+			description = "Only used while GE Monitoring is on. Run /generate_api_token in the Flipping Masterminds Discord to get your token. Join at discord.gg/VnsS2PP4Vt",
+			position = 1,
 			section = accountSection,
 			secret = true
 	)
@@ -77,7 +91,7 @@ public interface FlippingMastermindsConfig extends Config
 			keyName = "gameMode",
 			name = "Game Mode",
 			description = "Which prices to use, and whose flips the Profit tab shows: regular OSRS or Hardcore Worlds. Auto follows the world you are on (or last logged in to), including Leagues and Deadman for the Profit tab",
-			position = 1,
+			position = 2,
 			section = accountSection
 	)
 	default GameMode gameMode()
