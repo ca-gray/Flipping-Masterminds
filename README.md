@@ -231,7 +231,8 @@ All settings are in the RuneLite configuration panel, under Flipping Masterminds
 
 | Section          | Setting                        | Default | What it does                                                     |
 |------------------|--------------------------------|---------|------------------------------------------------------------------|
-| Account          | API Token                      | (empty) | Your Flipping Masterminds API token for GE monitoring            |
+| Account          | GE Monitoring (Discord Alerts) | Off     | Alerts about your GE offers on Discord; needs an API token       |
+| Account          | API Token                      | (empty) | Links GE Monitoring to your Discord; only used while it is on    |
 | Account          | Game Mode                      | Auto    | Whose prices and flips are shown; Auto follows your world        |
 | Market Panel     | Auto Refresh Prices            | On      | Fetch the latest prices every minute                             |
 | Market Panel     | Show Item Icons                | On      | Item icon on each card                                           |
@@ -268,7 +269,7 @@ All settings are in the RuneLite configuration panel, under Flipping Masterminds
 ## Your data
 
 - **Profit tracking and trade history never leave your computer.** They're saved per account in `.runelite/plugin-data/flipping-masterminds/`, named with the character's name, e.g. `flips-Woox-1234567890.json`. A name change is picked up automatically.
-- **GE monitoring** is optional. If you add an API token (run `/generate_api_token` in the FMM Discord), the plugin sends snapshots of your open GE slots and tracked buy limits to the Flipping Masterminds API (`api.flippingmasterminds.net`): your character name, RuneLite account hash, slots (item, price, quantities, state) and buy limit quantities. Snapshots are sent at login, when the token is set and when a slot changes, and only from normal worlds. With no token, nothing is sent.
+- **GE monitoring** gives you alerts about your GE offers on Discord. It is optional and off by default. If you turn on **GE Monitoring** and add an API token (run `/generate_api_token` in the FMM Discord), the plugin sends snapshots of your open GE slots and tracked buy limits to the Flipping Masterminds API (`api.flippingmasterminds.net`): your character name, RuneLite account hash, slots (item, price, quantities, state) and buy limit quantities. The server also sees your IP address. Snapshots are sent at login, when you turn it on or set the token, and when a slot changes, and only from normal worlds. With the setting off or no token, nothing is sent.
 - **Prices** come from the [OSRS Wiki Prices API](https://prices.runescape.wiki/osrs/). Only items are asked for, never your offers. Item icons come from the game via RuneLite.
 
 ---
