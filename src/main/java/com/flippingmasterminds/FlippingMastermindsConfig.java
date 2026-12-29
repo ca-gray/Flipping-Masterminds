@@ -62,8 +62,8 @@ public interface FlippingMastermindsConfig extends Config
 
 	@ConfigItem(
 			keyName = "geMonitoring",
-			name = "GE Monitoring",
-			description = "Send your GE offers and buy limits to the Flipping Masterminds API. Needs an API token",
+			name = "GE Monitoring (Discord Alerts)",
+			description = "Get alerts about your Grand Exchange offers on Discord. While this is on, your GE offers and buy limits are sent to the Flipping Masterminds API. Needs an API token",
 			position = 0,
 			section = accountSection,
 			warning = "This feature submits your grand exchange offers and transactions, buy limits, IP address, RSN and account hash to a 3rd party server not controlled or verified by the RuneLite Developers."
@@ -77,7 +77,7 @@ public interface FlippingMastermindsConfig extends Config
 	@ConfigItem(
 			keyName = "apiToken",
 			name = "API Token",
-			description = "Only used while GE Monitoring is on. Run /generate_api_token in the Flipping Masterminds Discord to get your token. Join at discord.gg/VnsS2PP4Vt",
+			description = "Links GE Monitoring to your Discord, so your GE alerts reach you. Only used while GE Monitoring is on. Run /generate_api_token in the Flipping Masterminds Discord to get your token. Join at discord.gg/VnsS2PP4Vt",
 			position = 1,
 			section = accountSection,
 			secret = true

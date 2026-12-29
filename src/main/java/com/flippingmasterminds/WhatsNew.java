@@ -24,8 +24,8 @@ final class WhatsNew
 
 	/** One short line each, most important first. */
 	static final String[] LINES = {
-			"<b>GE Monitoring</b> is now a setting under Account, off by default. If you use an API token, "
-					+ "turn it on to keep sending your offers.",
+			"<b>GE Monitoring</b> sends you GE alerts on Discord. It's now a setting under Account, off by default. "
+					+ "Already have an API token? Turn it on to keep getting them.",
 			"<b>Profit tab:</b> every flip you make is tracked, with your profit, return, win rate and rank. "
 					+ "It's kept on your computer and never sent anywhere.",
 			"<b>Import from Flipping Utilities</b> under Import in the plugin settings.",

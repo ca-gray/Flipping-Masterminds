@@ -1968,8 +1968,8 @@ public class FlippingMastermindsPlugin extends Plugin
 	{
 		if (config.geMonitoring() || config.apiToken().isEmpty() || setting(MONITORING_OFF_TOLD_KEY) != null) return;
 		save(MONITORING_OFF_TOLD_KEY, true);
-		say("You have an API token, but nothing is sent to Flipping Masterminds while GE Monitoring is off. "
-				+ "To use it, turn on GE Monitoring under Account in the plugin's settings.");
+		say("GE Monitoring is off, so you won't get GE alerts on Discord. "
+				+ "To get them, turn it on under Account in the plugin's settings. Nothing is sent until you do.");
 	}
 
 	/** A whole number saved in the settings; 0 if none or unreadable. */
